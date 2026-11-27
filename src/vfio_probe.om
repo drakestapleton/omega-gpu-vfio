@@ -1,0 +1,483 @@
+om2
+note SPDX-License-Identifier: Apache-2.0
+note vfio_probe.om -- Rung 1: 100% Pure Seeded Omega (OM-2) Userspace VFIO + ARM SMMUv3 Probe
+note ZERO C, ZERO gcc, ZERO custom .ko, ZERO nvidia.ko. Compiled exclusively by seeded omc.
+
+text p_vfio "/dev/vfio/vfio"
+text p_grp "/dev/vfio/20"
+text p_bdf "000f:01:00.0"
+text m_hdr "OMEGA_GPU_VFIO_RUNG1: start\n"
+text m_api "  vfio_api="
+text m_ext " type1v2_ext="
+text m_grp "  group20_flags="
+text m_dev "  device_fd="
+text m_reg " num_regions="
+text m_irq " num_irqs="
+text m_bar "  bar0_flags="
+text m_sz  " bar0_size="
+text m_off " bar0_off="
+text m_cfg "  cfg_off="
+text m_vd  " pci_vid_did="
+text m_cmd " pci_cmd_sts="
+text m_rev " pci_rev_cls="
+text m_b0  "  BOOT_0="
+text m_b1  " BOOT_1="
+text m_b42 " BOOT_42="
+text m_pre " (pread_match="
+text m_fw  "  FWSEC_0x5e0="
+text m_mb0 " GSP_MB0="
+text m_ctl " GSP_CPUCTL="
+text m_flt " FAULT_ST="
+text m_msi "  MSIX_count="
+text m_msf " MSIX_flags="
+text m_dma "  SMMUv3_DMA_map_1MiB@0xc0000000 rc="
+text m_dm2 " flush_4KiB@0xbffff000 rc="
+text m_neg " neg_reserved_0x08000000 rc="
+text m_unm " unmap_rc="
+text m_ok  "OMEGA_GPU_VFIO_RUNG1: PASS chip=GB20B boot0=0x1bb000a1 boot42=0x1bba1000 smmuv3_isolated=1\n"
+text m_fl  "OMEGA_GPU_VFIO_RUNG1: FAIL step="
+text m_err " rc="
+text m_nl  "\n"
+text m_cl  ")\n"
+text hexdig "0123456789abcdef"
+
+global obuf uchar 4096
+global olen ulong 1
+global vbuf uchar 256
+note fds: 0=cfd, 1=gfd, 2=dfd
+global fds int 4
+note mh: 0=bar0
+global mh long 4
+note vals: 0=boff, 1=coff, 2=b0, 3=b42, 4=pmatch, 5=msic
+global vals ulong 8
+
+fn oput c uchar to void
+n = get olen 0
+if lt n 4096
+put obuf n c
+put olen 0 add n 1
+end
+end
+
+fn ostr s view uchar * to void
+for i ulong len s
+oput get s i
+end
+end
+
+fn odec v ulong to void
+d = new uchar 24 0
+n = ulong 0
+x = v
+put d n uchar add rem x 10 48
+n = add n 1
+x = div x 10
+while gt x 0 bound 24
+put d n uchar add rem x 10 48
+n = add n 1
+x = div x 10
+end
+while gt n 0 bound 24
+n = sub n 1
+oput get d n
+end
+end
+
+fn osdec v long to void
+if lt v 0
+oput 45
+odec ulong sub 0 v
+else
+odec ulong v
+end
+end
+
+fn ohex32 v ulong to void
+oput 48
+oput 120
+for i ulong 8
+sh = mul sub 7 i 4
+oput get hexdig and shr v sh 15
+end
+end
+
+fn ohex64 v ulong to void
+oput 48
+oput 120
+for i ulong 16
+sh = mul sub 15 i 4
+oput get hexdig and shr v sh 15
+end
+end
+
+fn oflush to void
+n = get olen 0
+if gt n 0
+r = write 1 obuf 0 n
+put olen 0 0
+end
+end
+
+fn fail step ulong rc long to int
+ostr m_fl
+odec step
+ostr m_err
+osdec rc
+ostr m_nl
+oflush
+ret int step
+end
+
+fn wr32 off ulong v ulong to void
+for i ulong 4
+put vbuf add off i uchar and shr v mul i 8 255
+end
+end
+
+fn wr64 off ulong v ulong to void
+for i ulong 8
+put vbuf add off i uchar and shr v mul i 8 255
+end
+end
+
+fn rd32 off ulong to ulong
+v = ulong 0
+for i ulong 4
+v = or v shl ulong get vbuf add off i mul i 8
+end
+ret v
+end
+
+fn rd64 off ulong to ulong
+v = ulong 0
+for i ulong 8
+v = or v shl ulong get vbuf add off i mul i 8
+end
+ret v
+end
+
+fn zspan off ulong n ulong to void
+for i ulong n
+put vbuf add off i 0
+end
+end
+
+fn pread32 fd int pos ulong to ulong
+r = pread fd vbuf 192 4 long pos
+if ne r 4
+ret 4294967295
+end
+ret rd32 192
+end
+
+fn cleanup to void
+if gt get mh 0 0
+d = mapdrop get mh 0
+put mh 0 0
+end
+if ge get fds 2 0
+c = fclose get fds 2
+put fds 2 neg int 1
+end
+if ge get fds 1 0
+c = fclose get fds 1
+put fds 1 neg int 1
+end
+if ge get fds 0 0
+c = fclose get fds 0
+put fds 0 neg int 1
+end
+end
+
+fn step_open to int
+cfd = int fopen p_vfio 0 len p_vfio 2 0
+if lt cfd 0
+ret fail 1 long cfd
+end
+put fds 0 cfd
+
+api = vfioctl cfd uint 15204 vbuf 0 0
+if ne api 0
+ret fail 2 api
+end
+
+zspan 0 64
+wr32 0 3
+ext = vfioctl cfd uint 15205 vbuf 0 4
+ostr m_api
+osdec api
+ostr m_ext
+osdec ext
+ostr m_nl
+oflush
+if ne ext 1
+ret fail 3 ext
+end
+
+gfd = int fopen p_grp 0 len p_grp 2 0
+if lt gfd 0
+ret fail 4 long gfd
+end
+put fds 1 gfd
+
+zspan 0 64
+r = vfioctl gfd uint 15207 vbuf 0 8
+if lt r 0
+ret fail 5 r
+end
+gflags = rd32 4
+ostr m_grp
+ohex32 gflags
+ostr m_nl
+oflush
+if eq and gflags 1 0
+ret fail 6 long gflags
+end
+
+zspan 0 64
+wr32 0 ulong cfd
+r = vfioctl gfd uint 15208 vbuf 0 4
+if lt r 0
+ret fail 7 r
+end
+
+zspan 0 64
+wr32 0 3
+r = vfioctl cfd uint 15206 vbuf 0 4
+if lt r 0
+ret fail 8 r
+end
+
+dfd = int vfioctl gfd uint 15210 p_bdf 0 len p_bdf
+if lt dfd 0
+ret fail 9 long dfd
+end
+put fds 2 dfd
+ret 0
+end
+
+fn step_regions to int
+dfd = get fds 2
+zspan 128 24
+r = vfioctl dfd uint 15211 vbuf 128 24
+if lt r 0
+ret fail 10 r
+end
+ostr m_dev
+osdec long dfd
+ostr m_reg
+odec rd32 136
+ostr m_irq
+odec rd32 140
+ostr m_nl
+
+zspan 64 32
+wr32 72 0
+r = vfioctl dfd uint 15212 vbuf 64 32
+if lt r 0
+ret fail 11 r
+end
+put vals 0 rd64 88
+ostr m_bar
+ohex32 rd32 68
+ostr m_sz
+odec rd64 80
+ostr m_off
+ohex64 get vals 0
+ostr m_nl
+
+zspan 96 32
+wr32 104 7
+r = vfioctl dfd uint 15212 vbuf 96 32
+if lt r 0
+ret fail 12 r
+end
+coff = rd64 120
+put vals 1 coff
+ostr m_cfg
+ohex64 coff
+ostr m_vd
+ohex32 pread32 dfd coff
+ostr m_cmd
+ohex32 pread32 dfd add coff 4
+ostr m_rev
+ohex32 pread32 dfd add coff 8
+ostr m_nl
+oflush
+ret 0
+end
+
+fn step_bar0 to int
+dfd = get fds 2
+bar = vfiomapw dfd vbuf 64 32
+if le bar 0
+ret fail 13 bar
+end
+put mh 0 bar
+
+b0 = mapget bar 0 4
+b1 = mapget bar 4 4
+b42 = mapget bar 2560 4
+boff = get vals 0
+pb0 = pread32 dfd boff
+pb42 = pread32 dfd add boff 2560
+pm = ulong 0
+if and eq b0 pb0 eq b42 pb42
+pm = 1
+end
+put vals 2 b0
+put vals 3 b42
+put vals 4 pm
+
+ostr m_b0
+ohex32 b0
+ostr m_b1
+ohex32 b1
+ostr m_b42
+ohex32 b42
+ostr m_pre
+odec pm
+ostr m_cl
+
+ostr m_fw
+ohex32 mapget bar 1504 4
+ostr m_mb0
+ohex32 mapget bar 1114176 4
+ostr m_ctl
+ohex32 mapget bar 1119112 4
+ostr m_flt
+ohex32 mapget bar 12071060 4
+ostr m_nl
+
+zspan 160 16
+wr32 160 16
+wr32 168 2
+r = vfioirq dfd uint 15213 vbuf 160 16
+if lt r 0
+ret fail 14 r
+end
+put vals 5 rd32 172
+ostr m_msi
+odec get vals 5
+ostr m_msf
+ohex32 rd32 164
+ostr m_nl
+oflush
+ret 0
+end
+
+fn dma_map_one cfd int h long iova ulong to long
+zspan 0 64
+wr32 4 3
+wr64 8 ulong h
+wr64 16 iova
+ret vfioctl cfd uint 15217 vbuf 0 32
+end
+
+fn dma_unmap_one cfd int iova ulong sz ulong to long
+zspan 0 64
+wr32 4 0
+wr64 8 iova
+wr64 16 sz
+ret vfioctl cfd uint 15218 vbuf 0 24
+end
+
+fn step_smmu to int
+cfd = get fds 0
+h1 = mapnew neg int 1 0 1048576 3 34
+if le h1 0
+ret fail 15 h1
+end
+r = mapset h1 0 4 381747182
+r = mapset h1 4 4 1397574997
+rc1 = dma_map_one cfd h1 3221225472
+
+h2 = mapnew neg int 1 0 4096 3 34
+if le h2 0
+d = mapdrop h1
+ret fail 16 h2
+end
+rc2 = dma_map_one cfd h2 3221221376
+
+h3 = mapnew neg int 1 0 4096 3 34
+rcneg = dma_map_one cfd h3 134217728
+
+ru1 = dma_unmap_one cfd 3221225472 1048576
+ru2 = dma_unmap_one cfd 3221221376 4096
+
+ostr m_dma
+osdec rc1
+ostr m_dm2
+osdec rc2
+ostr m_neg
+osdec rcneg
+ostr m_unm
+osdec ru1
+oput 47
+osdec ru2
+ostr m_nl
+oflush
+
+d = mapdrop h3
+d = mapdrop h2
+d = mapdrop h1
+
+if ne rc1 0
+ret fail 18 rc1
+end
+if ne rc2 0
+ret fail 18 rc2
+end
+if ge rcneg 0
+ret fail 18 rcneg
+end
+if ne ru1 0
+ret fail 18 ru1
+end
+if ne ru2 0
+ret fail 18 ru2
+end
+ret 0
+end
+
+fn main to int
+put fds 0 neg int 1
+put fds 1 neg int 1
+put fds 2 neg int 1
+put mh 0 0
+
+ostr m_hdr
+oflush
+
+rc = step_open
+if ne rc 0
+cleanup
+ret rc
+end
+rc = step_regions
+if ne rc 0
+cleanup
+ret rc
+end
+rc = step_bar0
+if ne rc 0
+cleanup
+ret rc
+end
+rc = step_smmu
+cleanup
+if ne rc 0
+ret rc
+end
+
+if or ne get vals 2 464519329 ne get vals 3 465178624
+ret fail 17 long get vals 2
+end
+if ne get vals 4 1
+ret fail 19 0
+end
+
+ostr m_ok
+oflush
+ret 0
+end

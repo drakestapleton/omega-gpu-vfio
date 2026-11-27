@@ -1,0 +1,225 @@
+om2
+note SPDX-License-Identifier: Apache-2.0
+note iort_audit.om -- 100% Pure Seeded Omega (OM-2) ACPI IORT RMR Table Auditor
+note Reads /sys/firmware/acpi/tables/IORT directly (ZERO C, ZERO Python) and decodes every
+note ACPI_IORT_NODE_RMR (type=6) node, flags bit 0 (ACPI_IORT_RMR_REMAP_PERMITTED), and
+note every physical memory range descriptor that triggers Linux dev->iommu->require_direct=1.
+
+text p_iort "/sys/firmware/acpi/tables/IORT"
+text m_hdr  "OMEGA_IORT_AUDIT: table=/sys/firmware/acpi/tables/IORT len="
+text m_rev  " rev="
+text m_nod  " nodes="
+text m_rmr  "  RMR_NODE idx="
+text m_flg  " flags="
+text m_rem  " remap_permitted="
+text m_nmm  " mem_ranges="
+text m_rng  "    range["
+text m_bas  "]: base="
+text m_len  " len="
+text m_end  " end="
+text m_ver  "OMEGA_IORT_AUDIT: VERDICT=NON_RELAXABLE_DIRECT_RMR_PRESENT (causes Linux iommu.c require_direct=1 -> VFIO/IOMMUFD -EINVAL)\n"
+text m_ok   "OMEGA_IORT_AUDIT: VERDICT=NO_STRICT_RMR_FOUND\n"
+text m_err  "OMEGA_IORT_AUDIT: FAIL rc="
+text m_nl   "\n"
+text hexdig "0123456789abcdef"
+
+global ibuf uchar 65536
+global obuf uchar 4096
+global olen ulong 1
+
+fn oput c uchar to void
+n = get olen 0
+if lt n 4096
+put obuf n c
+put olen 0 add n 1
+end
+end
+
+fn ostr s view uchar * to void
+for i ulong len s
+oput get s i
+end
+end
+
+fn odec v ulong to void
+d = new uchar 24 0
+n = ulong 0
+x = v
+put d n uchar add rem x 10 48
+n = add n 1
+x = div x 10
+while gt x 0 bound 24
+put d n uchar add rem x 10 48
+n = add n 1
+x = div x 10
+end
+while gt n 0 bound 24
+n = sub n 1
+oput get d n
+end
+end
+
+fn osdec v long to void
+if lt v 0
+oput 45
+odec ulong sub 0 v
+else
+odec ulong v
+end
+end
+
+fn ohex32 v ulong to void
+oput 48
+oput 120
+for i ulong 8
+sh = mul sub 7 i 4
+oput get hexdig and shr v sh 15
+end
+end
+
+fn ohex64 v ulong to void
+oput 48
+oput 120
+for i ulong 16
+sh = mul sub 15 i 4
+oput get hexdig and shr v sh 15
+end
+end
+
+fn oflush to void
+n = get olen 0
+if gt n 0
+r = write 1 obuf 0 n
+put olen 0 0
+end
+end
+
+fn rd16 off ulong to ulong
+ret or ulong get ibuf off shl ulong get ibuf add off 1 8
+end
+
+fn rd32 off ulong to ulong
+v = ulong 0
+for i ulong 4
+v = or v shl ulong get ibuf add off i mul i 8
+end
+ret v
+end
+
+fn rd64 off ulong to ulong
+v = ulong 0
+for i ulong 8
+v = or v shl ulong get ibuf add off i mul i 8
+end
+ret v
+end
+
+fn dump_ranges pos ulong mem_off ulong nmem ulong tot ulong to void
+for m ulong nmem bound 64
+mo = add add pos mem_off mul m 20
+if gt add mo 20 tot
+break
+end
+base = rd64 mo
+mlen = rd64 add mo 8
+ostr m_rng
+odec m
+ostr m_bas
+ohex64 base
+ostr m_len
+ohex64 mlen
+ostr m_end
+if gt mlen 0
+ohex64 sub add base mlen 1
+else
+ohex64 base
+end
+ostr m_nl
+oflush
+end
+end
+
+fn main to int
+fd = int fopen p_iort 0 len p_iort 0 0
+if lt fd 0
+ostr m_err
+osdec long fd
+ostr m_nl
+oflush
+ret 1
+end
+
+tot = ulong 0
+while lt tot 65536 bound 256
+r = read fd ibuf tot sub 65536 tot
+if le r 0
+break
+end
+tot = add tot ulong r
+end
+c = fclose fd
+
+if lt tot 48
+ostr m_err
+osdec neg long 22
+ostr m_nl
+oflush
+ret 2
+end
+
+rev = ulong get ibuf 8
+nnodes = rd32 36
+pos = rd32 40
+
+ostr m_hdr
+odec tot
+ostr m_rev
+odec rev
+ostr m_nod
+odec nnodes
+ostr m_nl
+oflush
+
+strict = ulong 0
+for i ulong nnodes bound 512
+if gt add pos 16 tot
+break
+end
+ntype = ulong get ibuf pos
+nlen = rd16 add pos 1
+if eq nlen 0
+break
+end
+if eq ntype 6
+if le add pos 28 tot
+flags = rd32 add pos 16
+nmem = rd32 add pos 20
+moff = rd32 add pos 24
+remap = and flags 1
+if eq remap 0
+strict = add strict 1
+end
+ostr m_rmr
+odec i
+ostr m_flg
+ohex32 flags
+ostr m_rem
+odec remap
+ostr m_nmm
+odec nmem
+ostr m_nl
+oflush
+dump_ranges pos moff nmem tot
+end
+end
+pos = add pos nlen
+end
+
+if gt strict 0
+ostr m_ver
+else
+ostr m_ok
+end
+oflush
+ret 0
+end

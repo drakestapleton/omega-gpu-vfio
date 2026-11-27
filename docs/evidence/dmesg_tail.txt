@@ -1,0 +1,15 @@
+[ 1094.907672] audit: type=1400 audit(1795748405.731:193): apparmor="DENIED" operation="open" class="file" profile="snap.firmware-updater.firmware-notifier" name="/proc/sys/vm/max_map_count" pid=2390666 comm="firmware-notifi" requested_mask="r" denied_mask="r" fsuid=1001 ouid=0
+[ 1095.250542] audit: type=1400 audit(1795748406.073:194): apparmor="DENIED" operation="open" class="file" profile="snap.firmware-updater.firmware-notifier" name="/proc/sys/vm/max_map_count" pid=2392653 comm="firmware-notifi" requested_mask="r" denied_mask="r" fsuid=1000 ouid=0
+[ 1095.255482] audit: type=1400 audit(1795748406.078:195): apparmor="DENIED" operation="open" class="file" profile="snap.firmware-updater.firmware-notifier" name="/proc/sys/vm/max_map_count" pid=2392652 comm="firmware-notifi" requested_mask="r" denied_mask="r" fsuid=1001 ouid=0
+[ 1408.470059] workqueue: tpm_dev_async_work hogged CPU for >20000us 259 times, consider switching to WQ_UNBOUND
+[ 3209.121663] workqueue: tpm_dev_async_work hogged CPU for >20000us 515 times, consider switching to WQ_UNBOUND
+[ 3641.656996] audit: type=1400 audit(1795750952.505:196): apparmor="DENIED" operation="capable" class="cap" profile="ubuntu_pro_esm_cache_systemd_detect_virt" pid=3136452 comm="systemd-detect-" capability=38  capname="perfmon"
+[ 3641.658278] audit: type=1400 audit(1795750952.506:197): apparmor="DENIED" operation="capable" class="cap" profile="ubuntu_pro_esm_cache//cloud_id" pid=3135923 comm="cloud-id" capability=38  capname="perfmon"
+[ 5388.491405] VFIO - User Level meta-driver version: 0.3
+[ 5388.510322] vfio-pci 000f:01:00.0: vgaarb: VGA decodes changed: olddecodes=io+mem,decodes=none:owns=none
+[ 5388.532956] iommufd: IOMMUFD is providing /dev/vfio/vfio, not VFIO.
+[ 5388.532985] vfio-pci 000f:01:00.0: Firmware has requested this device have a 1:1 IOMMU mapping, rejecting configuring the device without a 1:1 mapping. Contact your platform vendor.
+[ 5451.943479] vfio-pci 000f:01:00.0: All device reset methods disabled by user
+[ 5800.980601] vfio-pci 000f:01:00.0: Firmware has requested this device have a 1:1 IOMMU mapping, rejecting configuring the device without a 1:1 mapping. Contact your platform vendor.
+[ 5800.999071] vfio-pci 000f:01:00.0: Firmware has requested this device have a 1:1 IOMMU mapping, rejecting configuring the device without a 1:1 mapping. Contact your platform vendor.
+[ 5801.015565] vfio-pci 000f:01:00.0: vgaarb: VGA decodes changed: olddecodes=none,decodes=io+mem:owns=none

@@ -1,0 +1,4 @@
+OMEGA_GPU_VFIO_RUNG1: start
+  vfio_api=0 type1v2_ext=1
+  group20_flags=0x00000001
+OMEGA_GPU_VFIO_RUNG1: FAIL step=9 rc=-22

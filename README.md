@@ -1,0 +1,60 @@
+# omega-gpu-vfio
+
+100% pure seeded Omega (`.om`) userspace VFIO + ARM SMMUv3 hardware probe, ACPI IORT RMR auditor, and read-only GB20B BAR0 identity verifier for NVIDIA DGX Spark (`000f:01:00.0`, PCI ID `10de:2e12`, GB20B / SM121).
+
+**Zero C. Zero `gcc`. Zero custom `.ko`. Zero `nvidia.ko`.** Every executable is a statically linked AArch64 ELF compiled exclusively by the pinned seeded Omega compiler (`omc`, SHA-256 `28fca13d44054e26f78c33d1753fd5c005d08e9144d95985c90bd75b60885072`).
+
+## Live Hardware Verdicts (DGX Spark, Linux `7.0.0-1019-nvidia`, 2026-11-27)
+
+| Milestone | Verdict | Measured Hardware Evidence |
+|---|---|---|
+| **Rung 1 — VFIO Container + ARM SMMUv3 Attach** | **`BLOCKED_HARDWARE` (Firmware ACPI IORT RMR)** | Pure-OM-2 `omega-vfio-probe` (`23,620 B`, static ELF) succeeds through steps 1–8 (`vfio_api=0`, `type1v2_ext=1`, `group20_flags=0x00000001 VIABLE`, `GROUP_SET_CONTAINER=0`, `SET_IOMMU(TYPE1v2)=0`), then Linux rejects `VFIO_GROUP_GET_DEVICE_FD("000f:01:00.0")` with **`-22 (-EINVAL)`**. Modern VFIO cdev (`/dev/vfio/devices/vfio0` + `/dev/iommu`, `VFIO_DEVICE_BIND_IOMMUFD 0x3b76`) returns the identical **`ERRNO=22 (Invalid argument)`**. |
+| **Rung 1A — Read-Only BAR0 Silicon Health (`SYSFS_RESOURCE0_NOT_VFIO`)** | **`PASS` (Non-VFIO MMIO Only)** | Pure-OM-2 `omega-bar0-ident` (`8,068 B`, static ELF) maps `/sys/bus/pci/devices/000f:01:00.0/resource0` read-only (`NO_GPU_OR_VFIO_MOD_LOADED`) and reads live `BOOT_0=0x1bb000a1`, `BOOT_42=0x1bba1000` (GB20B), `FWSEC_0x5e0=0x000000ff`, `GSP_MB0=0x00000000`, `GSP_CPUCTL=0x00000010`, `FAULT_ST=0x00000000`. |
+| **ACPI IORT RMR Audit** | **`CONFIRMED_ROOT_CAUSE`** | Pure-OM-2 `omega-iort-audit` (`8,572 B`, static ELF) decodes `/sys/firmware/acpi/tables/IORT` (`3,904 B`, rev 6, 68 nodes): `RMR_NODE idx=50` has `flags=0x00000010` (**`remap_permitted=0`**) across 3 carveout ranges (`2,482 MiB` total). |
+| **Rung 2 — Userspace VFIO GSP Bootstrap + M16 `0x16c0ffee`** | **`BLOCKED_HARDWARE`** | Blocked upstream by Rung 1 `VFIO_GROUP_GET_DEVICE_FD` / `VFIO_DEVICE_BIND_IOMMUFD` `-EINVAL`. (No device fd or SMMUv3 DMA map can be acquired on stock Linux `7.0.0-1019-nvidia`.) |
+| **Rung 3 — Userspace VFIO 48-SM SM121 Tensor Core (`OMMA.SF.16864` / `HMMA.16816`)** | **`BLOCKED_HARDWARE`** | Blocked upstream by Rung 1/2. |
+
+> **Important distinction:** `omc` (`28fca13d...`) is **not** the blocker. `omc` already ships built-in AArch64 `vfioctl` (`15204..15218`), `vfiomapw`, `eventfd`, `vfioirq` (`15213/15214`), `mapnew`, `mapget`/`mapset`, and `pread`/`pwrite` — covering every syscall required for Rungs 1–3. The block is strictly between DGX Spark's ACPI IORT firmware table (`BIOS 5.36_0ACUM018`, `MEDTEK MTKSGI`) and stock Linux `7.0.0-1019-nvidia`'s `drivers/iommu/iommu.c` (`__iommu_group_set_domain_internal`).
+
+## Exact Root Cause
+
+1. **ACPI IORT Firmware Table (`/sys/firmware/acpi/tables/IORT`):**
+   DGX Spark's firmware declares `RMR_NODE idx=50` (`flags = 0x00000010`, bit 0 `ACPI_IORT_RMR_REMAP_PERMITTED = 0`) covering `000f:00:00.0` (IOMMU group 19) and `000f:01:00.0` (IOMMU group 20) across three physical ranges:
+   - `0x00000000a1600000 .. 0x00000000b97fffff` (`386 MiB`)
+   - `0x0000000280000000 .. 0x00000002ffffffff` (`2,048 MiB`)
+   - `0x0000000300000000 .. 0x0000000302ffffff` (`48 MiB`)
+2. **Linux `drivers/acpi/arm64/iort.c` (`iort_get_rmrs()`):**
+   Because `ACPI_IORT_RMR_REMAP_PERMITTED == 0`, Linux tags all three ranges as strict `IOMMU_RESV_DIRECT` (visible in `/sys/kernel/iommu_groups/20/reserved_regions` as `direct`) rather than `IOMMU_RESV_DIRECT_RELAXABLE`, setting `dev->iommu->require_direct = 1`.
+3. **Linux `drivers/iommu/iommu.c` (`__iommu_group_set_domain_internal()`):**
+   On `7.0.0-1019-nvidia` (`CONFIG_IOMMUFD_VFIO_CONTAINER=y`; legacy `vfio_iommu_type1` is not built), both `VFIO_GROUP_GET_DEVICE_FD` and `VFIO_DEVICE_BIND_IOMMUFD` enter `iommufd_device_bind()` -> `iommu_group_claim_dma_owner()`, which attempts to attach `group->blocking_domain` (`IOMMU_DOMAIN_BLOCKED`). Linux unconditionally rejects any `blocking_domain` attachment when `dev->iommu->require_direct == 1`:
+   ```text
+   vfio-pci 000f:01:00.0: Firmware has requested this device have a 1:1 IOMMU mapping, rejecting configuring the device without a 1:1 mapping. Contact your platform vendor.
+   ```
+   returning `-EINVAL` (`-22`). Furthermore, `nvgrace-gpu-vfio-pci` does not include `10de:2e12` in its PCI ID table and uses the same `iommufd_device_bind()` path.
+
+## Safety Discipline Observed on Spark
+
+- **Trap 18 FLR/SBR mitigation:** Before any `vfio-pci` open/unbind, `/sys/bus/pci/devices/000f:01:00.0/reset_method` was explicitly cleared via `echo "" > .../reset_method` (`dmesg`: `vfio-pci 000f:01:00.0: All device reset methods disabled by user`) and `vfio-pci` was loaded with `disable_idle_d3=1`. Never touched sysfs `reset`, UEFI, NVRAM, or SPI.
+- **Clean hardware hand-back:** After measurement, `000f:01:00.0` was cleanly unbound from `vfio-pci`, `driver_override` cleared, `vfio_pci`/`vfio_pci_core`/`vfio`/`iommufd` unloaded (`NO_GPU_OR_VFIO_MOD_LOADED`), with `0` kernel oopses and `0` stray processes.
+
+## Sanctioned Unblock Paths
+
+1. **Kernel / Platform IORT Fix (to run pure-Omega VFIO on Linux):** Either a BIOS/ACPI IORT update setting `ACPI_IORT_RMR_REMAP_PERMITTED` (`flags |= 1`) on unused ranges or an upstream Linux `drivers/acpi/arm64/iort.c` / `drivers/iommu/iommu.c` patch allowing `iommufd` to preserve `IOMMU_RESV_DIRECT` 1:1 mappings across `iommu_group_claim_dma_owner()` instead of unconditionally rejecting `blocking_domain`.
+2. **Bare-Metal Pure-Omega Kernel (`aienux`):** Boot directly on Spark without Linux `iommu.c` in the middle, programming ARM SMMUv3 STE/CD tables in pure `.om` while keeping the three IORT RMR ranges mapped 1:1 alongside GPU DMA allocations.
+3. **Pinned GSP Firmware Disclosure:** Any future GB20B Rung 2/3 run still requires NVIDIA's RSA-signed read-only microcode `/lib/firmware/nvidia/580.173.02/gsp_ga10x.bin` (`sha256 32cb7cf3e77f97e92f6e92135939ccb3ba382748144569c0dfccf3338d43d963`).
+
+## Repository Layout
+
+- [src/vfio_probe.om](src/vfio_probe.om) — Rung 1 pure-OM-2 VFIO container + ARM SMMUv3 probe (`23,620 B` static ELF).
+- [src/bar0_ident.om](src/bar0_ident.om) — Read-only sysfs `resource0` GB20B identity & health probe (`8,068 B` static ELF, non-VFIO).
+- [src/iort_audit.om](src/iort_audit.om) — Pure-OM-2 ACPI IORT RMR table parser (`8,572 B` static ELF).
+- [scripts/build.sh](scripts/build.sh) — Builds all three pure-Omega binaries using pinned `omc` (zero C / zero `gcc`).
+- [docs/evidence/RECEIPT.md](docs/evidence/RECEIPT.md) — Complete live hardware receipts, `dmesg` logs, binary digests, and root-cause verification.
+- [docs/evidence/SHA256SUMS.txt](docs/evidence/SHA256SUMS.txt) — Verifiable SHA-256 manifest (`shasum -a 256 -c docs/evidence/SHA256SUMS.txt` from repo root).
+
+## Build & Verify (On Spark AArch64)
+
+```sh
+sh scripts/build.sh
+shasum -a 256 -c docs/evidence/SHA256SUMS.txt
+```

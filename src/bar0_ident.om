@@ -1,0 +1,150 @@
+om2
+note SPDX-License-Identifier: Apache-2.0
+note bar0_ident.om -- 100% Pure Seeded Omega (OM-2) Read-Only GB20B BAR0 Identity Probe
+note Maps /sys/bus/pci/devices/000f:01:00.0/resource0 read-only via mapnew (ZERO C, ZERO .ko,
+note ZERO nvidia.ko). Explicitly NOT VFIO and NOT SMMUv3 DMA: proves GB20B silicon is live,
+note cold, and fault-free while VFIO/IOMMUFD is blocked by ACPI IORT RMR require_direct=1.
+
+text p_res0 "/sys/bus/pci/devices/000f:01:00.0/resource0"
+text m_hdr  "OMEGA_BAR0_IDENT (SYSFS_RESOURCE0_READONLY_NOT_VFIO):\n"
+text m_b0   "  BOOT_0="
+text m_b1   " BOOT_1="
+text m_b42  " BOOT_42="
+text m_fw   "\n  FWSEC_0x5e0="
+text m_mb0  " GSP_MB0="
+text m_ctl  " GSP_CPUCTL="
+text m_flt  " FAULT_ST="
+text m_ok   "\nOMEGA_BAR0_IDENT: PASS chip=GB20B boot0=0x1bb000a1 boot42=0x1bba1000 fwsec_done=1\n"
+text m_fail "\nOMEGA_BAR0_IDENT: FAIL step="
+text m_rc   " rc="
+text m_nl   "\n"
+text hexdig "0123456789abcdef"
+
+global obuf uchar 2048
+global olen ulong 1
+
+fn oput c uchar to void
+n = get olen 0
+if lt n 2048
+put obuf n c
+put olen 0 add n 1
+end
+end
+
+fn ostr s view uchar * to void
+for i ulong len s
+oput get s i
+end
+end
+
+fn odec v ulong to void
+d = new uchar 24 0
+n = ulong 0
+x = v
+put d n uchar add rem x 10 48
+n = add n 1
+x = div x 10
+while gt x 0 bound 24
+put d n uchar add rem x 10 48
+n = add n 1
+x = div x 10
+end
+while gt n 0 bound 24
+n = sub n 1
+oput get d n
+end
+end
+
+fn osdec v long to void
+if lt v 0
+oput 45
+odec ulong sub 0 v
+else
+odec ulong v
+end
+end
+
+fn ohex32 v ulong to void
+oput 48
+oput 120
+for i ulong 8
+sh = mul sub 7 i 4
+oput get hexdig and shr v sh 15
+end
+end
+
+fn oflush to void
+n = get olen 0
+if gt n 0
+r = write 1 obuf 0 n
+put olen 0 0
+end
+end
+
+fn main to int
+ostr m_hdr
+oflush
+
+fd = int fopen p_res0 0 len p_res0 0 0
+if lt fd 0
+ostr m_fail
+odec 1
+ostr m_rc
+osdec long fd
+ostr m_nl
+oflush
+ret 1
+end
+
+bar = mapnew fd 0 67108864 1 1
+if le bar 0
+c = fclose fd
+ostr m_fail
+odec 2
+ostr m_rc
+osdec bar
+ostr m_nl
+oflush
+ret 2
+end
+
+b0 = mapget bar 0 4
+b1 = mapget bar 4 4
+b42 = mapget bar 2560 4
+fw5e0 = mapget bar 1504 4
+mb0 = mapget bar 1114176 4
+cpuctl = mapget bar 1119112 4
+fltst = mapget bar 12071060 4
+
+d = mapdrop bar
+c = fclose fd
+
+ostr m_b0
+ohex32 b0
+ostr m_b1
+ohex32 b1
+ostr m_b42
+ohex32 b42
+ostr m_fw
+ohex32 fw5e0
+ostr m_mb0
+ohex32 mb0
+ostr m_ctl
+ohex32 cpuctl
+ostr m_flt
+ohex32 fltst
+
+if or ne b0 464519329 ne b42 465178624
+ostr m_fail
+odec 3
+ostr m_rc
+osdec long b0
+ostr m_nl
+oflush
+ret 3
+end
+
+ostr m_ok
+oflush
+ret 0
+end

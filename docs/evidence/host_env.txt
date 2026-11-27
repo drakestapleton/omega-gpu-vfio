@@ -1,0 +1,32 @@
+hostname: spark-b87b
+uname: Linux spark-b87b 7.0.0-1019-nvidia #19~24.04.2-Ubuntu SMP PREEMPT_DYNAMIC Sun Sep  6 18:35:11 UTC 2 aarch64 aarch64 aarch64 GNU/Linux
+date_utc: 2026-11-27T04:21:14Z
+omc_sha256: 28fca13d44054e26f78c33d1753fd5c005d08e9144d95985c90bd75b60885072  /home/drakestapleton/canon/omega-mv/seed/out/omc
+omega_mv_head: b1afd6afe8f366f4724459ae8670ab3944b5eaa0
+gsp_fw_sha256: 32cb7cf3e77f97e92f6e92135939ccb3ba382748144569c0dfccf3338d43d963  /lib/firmware/nvidia/580.173.02/gsp_ga10x.bin
+--- binaries ---
+total 52
+drwxrwxr-x 2 drakestapleton drakestapleton  4096 Nov 26 22:21 .
+drwxrwxr-x 5 drakestapleton drakestapleton  4096 Nov 26 22:07 ..
+-rwxr-xr-x 1 drakestapleton drakestapleton  8068 Nov 26 22:18 omega-bar0-ident
+-rwxr-xr-x 1 drakestapleton drakestapleton  8572 Nov 26 22:21 omega-iort-audit
+-rwxr-xr-x 1 drakestapleton drakestapleton 23620 Nov 26 22:11 omega-vfio-probe
+4a9199b97ff1cc73935144dc90f0746146a3ce2cce0dc3f2565c81c751cc5d66  /home/drakestapleton/omega-gpu-vfio/bin/omega-bar0-ident
+3167f7120093977523e4383fe9c65a650af42790a9abfd32eaf4db53e97fb61e  /home/drakestapleton/omega-gpu-vfio/bin/omega-iort-audit
+a23d6da53d14d0018d9aa0038f7e203d2f685e45f464becc579466518fafe123  /home/drakestapleton/omega-gpu-vfio/bin/omega-vfio-probe
+--- ldd ---
+/home/drakestapleton/omega-gpu-vfio/bin/omega-bar0-ident: 	not a dynamic executable
+/home/drakestapleton/omega-gpu-vfio/bin/omega-iort-audit: 	not a dynamic executable
+/home/drakestapleton/omega-gpu-vfio/bin/omega-vfio-probe: 	not a dynamic executable
+--- iommu_group 20 reserved_regions ---
+0x0000000008000000 0x00000000080fffff msi
+0x00000000a1600000 0x00000000b97fffff direct
+0x0000000280000000 0x0000000302ffffff direct
+--- iommu_group 20 type ---
+DMA
+--- lspci 000f:01:00.0 ---
+000f:01:00.0 VGA compatible controller [0300]: NVIDIA Corporation Device [10de:2e12] (rev a1)
+	Subsystem: NVIDIA Corporation Device [10de:0000]
+	Kernel modules: nvidiafb, nvidia_drm, nvidia
+--- lsmod ---
+NO_GPU_OR_VFIO_MOD_LOADED

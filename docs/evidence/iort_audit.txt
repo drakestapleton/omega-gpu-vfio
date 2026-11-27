@@ -1,0 +1,6 @@
+OMEGA_IORT_AUDIT: table=/sys/firmware/acpi/tables/IORT len=3904 rev=6 nodes=68
+  RMR_NODE idx=50 flags=0x00000010 remap_permitted=0 mem_ranges=3
+    range[0]: base=0x0000000300000000 len=0x0000000003000000 end=0x0000000302ffffff
+    range[1]: base=0x0000000280000000 len=0x0000000080000000 end=0x00000002ffffffff
+    range[2]: base=0x00000000a1600000 len=0x0000000018200000 end=0x00000000b97fffff
+OMEGA_IORT_AUDIT: VERDICT=NON_RELAXABLE_DIRECT_RMR_PRESENT (causes Linux iommu.c require_direct=1 -> VFIO/IOMMUFD -EINVAL)
