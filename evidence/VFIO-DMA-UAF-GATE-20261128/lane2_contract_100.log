@@ -1,0 +1,6 @@
+AIEN_GPU_QUARANTINE_CHECK=/dev/aien-gpu absent rc=-2
+RESIR_SILICON_SASS bytes=1024 sha256=09ace164820f81eac100f15d4b3150a6791cccf0b01331f29d8e8df1bfedd50e verify=EXACT
+CROSS_REPO_ABI_CONTRACT=PASS source=aien_m16.om agpu_info=2154840336 mem_alloc=3224387873 mem_free=3222815010 chan_create=3225960739 chan_destroy=3222815012 gpput=8332 db_off=144 cls=0xcec0
+CONTRACT_100 PASS cycles=100 passed=100 failed=0 min_us=149879 p50_us=241155 avg_us=231309 p95_us=266905 p99_us=275044 max_us=278646
+LEAK_CHECK fd_first=3 fd_last=3 fd_delta=0 rss_pre_kb=140 rss_post_kb=176
+RESIR_OUT words=0xc007fc00 0x40000006 0xea1dcf68 0xea1dcf68 sentinel=0x52455349

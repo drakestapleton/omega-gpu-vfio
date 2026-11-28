@@ -1,0 +1,1 @@
+MONK PASS rung=cf89e9796c629c54391a6b20911a7c29c5cf703e89f074889cf83c334d76a433 insns=64 swapped=0 stall_ref=363 stall_cand=363 hazards=0

@@ -1,0 +1,91 @@
+================================================================================
+IMMUTABLE HARDWARE RECEIPT: VFIO-DMA-UAF-GATE-20261128
+================================================================================
+Date (UTC):         2026-11-28T13:47:16Z
+Host:               DGX Spark (spark-b87b, Linux 7.0.0-1019-nvidia aarch64)
+Target Device:      000f:01:00.0 (10de:2e12 rev a1, GB20B / SM121, IOMMU group 20)
+Spark Window ID:    20261128T134716Z-e78298 (exclusive gb10 + exclusive quiet)
+Pinned OM-2 omc:    85b84c6de85083e4d9d2368015c1ddcab3d863aada922be0e63d774dddf23134
+omega-helix HEAD:   2d072b2f4e6d7a5a0cd3d6b235099ab65d32aa7d
+omega-resir HEAD:   749ec83f9496858de060741c43a68e5e2bf28abe
+resir_silicon.sass: 1024 B (64 insns, Monk hazards=0, SHA-256 09ace164820f81eac100f15d4b3150a6791cccf0b01331f29d8e8df1bfedd50e)
+Toolchain Purity:   100% pure seeded Omega (OM-2) static AArch64 ELFs (zero C, zero gcc,
+                    zero libcuda, zero Python; ldd -> "not a dynamic executable")
+Prior Evidence:     docs/evidence/SHA256SUMS.txt untouched (12/12 OK)
+
+--------------------------------------------------------------------------------
+1. HARDWARE TELEMETRY & SAFETY INVARIANTS (< 80 W, XID_DELTA=0)
+--------------------------------------------------------------------------------
+  Quarantine Status:  aien_gpu.ko loaded=0, RCCA-QUARANTINE.txt intact,
+                      /dev/aien-gpu fopen=-2 (-ENOENT; RCCA-SPARK-DMA-UAF-20261126 honored)
+  PRE Telemetry:      temp=43 C, power=5.25 W (5250 mW < 80000 mW), sm_clock=208 MHz
+  MID Telemetry:      temp=44 C, power=12.39 W (12390 mW < 80000 mW), sm_clock=2307 MHz
+  POST Telemetry:     temp=43 C, power=5.90 W (5900 mW < 80000 mW), sm_clock=214 MHz
+  Kernel Xid Delta:   XID0=0, XID1=0, XID_DELTA=0
+  Kernel dmesg Audit: DMESG_BASE=1649, DMESG_END=1649 (0 new lines, DMESG_FAULTS=0)
+  Host Memory:        MemAvailable 109440120 kB -> 109368288 kB, Mapped 2127456 kB -> 2126440 kB
+
+--------------------------------------------------------------------------------
+2. BUILT STATIC BINARIES (evidence/VFIO-DMA-UAF-GATE-20261128/build.log)
+--------------------------------------------------------------------------------
+  omega-vfio-dma-uaf-gate:   64,968 B  not a dynamic executable  sha256 f8974abe85c0d7400c93d952bba529eb1768c860d48ed9c59fae22e9eff66a30
+  omega-sigkill-victim:      90,936 B  not a dynamic executable  sha256 c716d09942b1b6950c72705d3c820b757fc6959855dc986f9250b79b789ddb4c
+  omega-gb10-contract-100:   90,520 B  not a dynamic executable  sha256 a5b4470d4278d1eb624de3971d8cf0d907511393911cdec71740bbe006d1a1e0
+  resir-silicon-sass-emit:   46,780 B  not a dynamic executable  sha256 ae4fb8b0159cb7c900d70905d59cf09c5223d1a4dde958a840732fce6224a2c0
+  resir_silicon_monk.txt:    MONK PASS rung=cf89e9796c629c54391a6b20911a7c29c5cf703e89f074889cf83c334d76a433 insns=64 swapped=0 stall_ref=363 stall_cand=363 hazards=0
+
+--------------------------------------------------------------------------------
+3. LANE 1: DMA & VFIO LIFECYCLE NEGATIVE CONTROLS (12/12 PASS)
+--------------------------------------------------------------------------------
+  #   Subcommand              Exit (Exp)  Observed Kernel / Guard Behaviour
+  --  ----------------------  ----------  -------------------------------------------------------
+   1  vfio-container-neg      31 (31)     /dev/vfio/vfio api=0 ext=1; unattached map/unmap/double-unmap -> -19 (-ENODEV)
+   2  omc-uaf-trap            103 (103)   mapnew -> mapset -> mapdrop -> stale mapget triggers omc mcheck trap 3
+   3  nc-submit-unmap         21 (21)     dg_unmap while IN_FLIGHT refused (-16 -EBUSY); dg_submit while UNMAPPING refused (-16)
+   4  nc-double-unmap         22 (22)     Second dg_unmap on reclaimed handle refused (-2 -ENOENT)
+   5  nc-stale-iova           23 (23)     Old generation handle refused (-2 -ENOENT) before & after same-IOVA remap
+   6  nc-alias-rmr            24 (24)     Overlapping IOVA (-17 -EEXIST) & MSI/RMR0/RMR1/RMR2 carveouts refused (-13 -EACCES)
+   7  nc-oob-desc             25 (25)     words=0, >2097151, unaligned off=2, OOB off=4096, page-straddle 4092+8, u64 wrap refused (-22)
+   8  nc-page-bound           26 (26)     Unaligned IOVA/size, sz=0, 1 TiB ceiling, u64 wrap, RMR straddle refused (-22/-75/-13)
+   9  nc-gb10-oob-live        27 (27)     Live GB10 nvsend invalid handle/words=0/off=2/4096/4092+8 & nvwait refused (-22)
+  10  nc-gb10-doorbell-neg    28 (28)     Live GB10 GPFIFO+GPPut written, BAR0+0x90 doorbell withheld -> marker=0, nvstop=true
+  11  nc-gb10-double-submit   29 (29)     Live GB10 back-to-back nvsend while in-flight refused (-16 -EBUSY), first packet drains cleanly
+  12  sigkill-mid-dispatch    137 (137)   Bounded 15M-iter SM121 victim killed mid-dispatch (kill_elapsed_ms=131, no VICTIM_ALREADY_FINISHED);
+                                          0 new dmesg lines; immediate GB10 recovery cycle=1 PASS (191598 us, sentinel=0x52455349, fd_delta=0)
+  --  omega-iort-audit        0 (0)       sudo -n verified ACPI IORT rev=6 nodes=68 RMR idx=50 remap_permitted=0 (3 ranges, 2482 MiB)
+
+--------------------------------------------------------------------------------
+4. LANE 2: CROSS-REPO CONTRACT & 100-CYCLE GB10 ENDURANCE (100/100 PASS)
+--------------------------------------------------------------------------------
+  Cross-Repo ABI Verification (omega-helix aien_m16.om + context.om + omega-resir):
+    - /dev/aien-gpu absent rc=-2 (quarantined by RCCA-SPARK-DMA-UAF-20261126)
+    - Verified in both omega-helix native/gpu/{aien_m16.om,context.om} AND runtime in omega-gb10-contract-100:
+      AGPU_INFO=2154840336, AGPU_MEM_ALLOC=3224387873, AGPU_MEM_FREE=3222815010,
+      AGPU_CHAN_CREATE=3225960739, AGPU_CHAN_DESTROY=3222815012, GPPut=8332 (0x208c),
+      Doorbell=144 (BAR0+0x90), Compute Class=0xcec0 (52928, checked live on GB10), SM=2564
+    - Live execution path: sanctioned pure-OM-2 Zero-CUDA /dev/nvidia* running Monk-verified
+      omega-resir resir_silicon.sass (1024 B, SHA-256 09ace164820f81eac100f15d4b3150a6791cccf0b01331f29d8e8df1bfedd50e)
+  100-Cycle Endurance (open -> map -> dispatch -> unmap -> close):
+    - Cycles:       100 passed, 0 failed
+    - Latency (us): min=149879  p50=241155  avg=231309  p95=266905  p99=275044  max=278646
+    - Leak Check:   fd_first=3, fd_last=3, fd_delta=0; rss_pre_kb=140 -> rss_post_kb=176
+    - Determinism:  0xdeadbeef pre-poison overwritten every cycle; sentinel=0x52455349;
+                    bit-exact R20..R23 across 100/100 cycles: 0xc007fc00 0x40000006 0xea1dcf68 0xea1dcf68
+
+--------------------------------------------------------------------------------
+5. DISCLOSURE OF PLATFORM CONSTRAINTS (UNCHANGED)
+--------------------------------------------------------------------------------
+  - Stock Linux 7.0.0-1019-nvidia VFIO device-fd attach on 000f:01:00.0 remains BLOCKED_HARDWARE
+    by firmware ACPI IORT RMR_NODE idx=50 (remap_permitted=0 -> dev->iommu->require_direct=1).
+    Live /dev/vfio/vfio container negative controls, omc mcheck UAF traps, and pure-OM-2
+    vfio_dma_guard invariants run natively on Spark; live 100-cycle GB10 SM121 dispatch runs over
+    the sanctioned pure-OM-2 Zero-CUDA /dev/nvidia* path while aien_gpu.ko stays quarantined.
+
+--------------------------------------------------------------------------------
+6. INDEPENDENT CHALLENGER SIGN-OFF
+--------------------------------------------------------------------------------
+  Challenger Session: f66fc70a-1cfd-478a-b04e-ef50f4198fe4
+  Initial Audit:      Identified BUG-1 (unconditional ABI print) & BUG-2 (SIGKILL race / R20 clobber).
+  Re-Audit after Fix: Verified all fixes in source & fresh v5 Spark hardware logs.
+  CHALLENGER_VERDICT: SIGN_OFF (open_bugs=0)
+================================================================================

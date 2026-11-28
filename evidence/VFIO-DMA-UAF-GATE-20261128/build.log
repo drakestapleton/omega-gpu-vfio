@@ -1,0 +1,14 @@
+=== Building omega-vfio-dma-uaf-gate ===
+=== Building omega-sigkill-victim ===
+=== Building omega-gb10-contract-100 ===
+=== Emitting & Monk-verifying resir_silicon.sass from omega-resir ===
+RESIR_SILICON_SASS_EMIT PASS insns=64 bytes=1024 membar_all_sys=1 loop_ldg=0 gpu_silicon=NOT_RUN sha256=09ace164820f81eac100f15d4b3150a6791cccf0b01331f29d8e8df1bfedd50e
+MONK PASS rung=cf89e9796c629c54391a6b20911a7c29c5cf703e89f074889cf83c334d76a433 insns=64 swapped=0 stall_ref=363 stall_cand=363 hazards=0
+=== Static ELF Audit (ldd + sha256) ===
+BIN=omega-vfio-dma-uaf-gate bytes=64968 sha256=f8974abe85c0d7400c93d952bba529eb1768c860d48ed9c59fae22e9eff66a30 ldd="	not a dynamic executable "
+BIN=omega-sigkill-victim bytes=90936 sha256=c716d09942b1b6950c72705d3c820b757fc6959855dc986f9250b79b789ddb4c ldd="	not a dynamic executable "
+BIN=omega-gb10-contract-100 bytes=90520 sha256=a5b4470d4278d1eb624de3971d8cf0d907511393911cdec71740bbe006d1a1e0 ldd="	not a dynamic executable "
+BIN=resir-silicon-sass-emit bytes=46780 sha256=ae4fb8b0159cb7c900d70905d59cf09c5223d1a4dde958a840732fce6224a2c0 ldd="	not a dynamic executable "
+BUILT omega-vfio-probe (23620 bytes) a23d6da53d14d0018d9aa0038f7e203d2f685e45f464becc579466518fafe123
+BUILT omega-bar0-ident (8068 bytes) 4a9199b97ff1cc73935144dc90f0746146a3ce2cce0dc3f2565c81c751cc5d66
+BUILT omega-iort-audit (8572 bytes) 3167f7120093977523e4383fe9c65a650af42790a9abfd32eaf4db53e97fb61e

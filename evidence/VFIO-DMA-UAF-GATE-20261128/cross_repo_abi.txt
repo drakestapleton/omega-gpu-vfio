@@ -1,0 +1,11 @@
+=== OMEGA-HELIX /dev/aien-gpu WIRE ABI CONSTANTS ===
+ABI_VERIFIED token=/dev/aien-gpu aien_m16=1 context=1
+ABI_VERIFIED token=2154840336 aien_m16=1 context=1
+ABI_VERIFIED token=3224387873 aien_m16=1 context=1
+ABI_VERIFIED token=3222815010 aien_m16=1 context=1
+ABI_VERIFIED token=3225960739 aien_m16=1 context=1
+ABI_VERIFIED token=3222815012 aien_m16=1 context=1
+ABI_VERIFIED token=8332 aien_m16=1 context=1
+ABI_VERIFIED token=144 aien_m16=1 context=1
+=== OMEGA-RESIR resir_silicon.sass SHA256 ===
+09ace164820f81eac100f15d4b3150a6791cccf0b01331f29d8e8df1bfedd50e  /home/drakestapleton/work/omega-gpu-vfio-gate/build/resir_silicon.sass

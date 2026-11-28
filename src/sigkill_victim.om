@@ -1,0 +1,223 @@
+note SPDX-License-Identifier: Apache-2.0
+note src/sigkill_victim.om -- Bounded SM121 Mid-Dispatch Victim for SIGKILL Recovery Gate
+note Compose after: si/directives/om2.om, context.om, vector.om, launch.om, bw_enc_sm121.om
+note Emits a finite, bounded (15M iter, ~200-500 ms) SM121 compute kernel via bw_enc_sm121.om,
+note dispatches it on GB10, immediately writes VICTIM_IN_FLIGHT\n unbuffered, and polls
+note the completion word every 1 ms so SIGKILL proves mid-dispatch termination (prints
+note VICTIM_ALREADY_FINISHED\n if the kernel ever completed prior to SIGKILL).
+
+const SV_NONE ulong 18446744073709551615
+const SV_ITERS ulong 15000000
+const SV_SENTINEL ulong 1397311307
+
+global sv_ins ulong 8192
+global sv_phys ulong 288
+global sv_code uchar 16384
+global sv_st ulong 4
+global sv_out_map long 1
+
+text sv_msg_flight "VICTIM_IN_FLIGHT\n"
+text sv_msg_done   "VICTIM_ALREADY_FINISHED\n"
+
+fn sv_qcw st ulong wb ulong rbar ulong wt ulong yld ulong to ulong
+  a = or shl st 9 shl yld 13
+  b = or shl wb 14 shl rbar 17
+  ret or or a b shl wt 20
+end
+
+fn sv_set_ins idx ulong op ulong d ulong s1 ulong s2 ulong to void
+  b = mul idx 8
+  put sv_ins b op
+  put sv_ins add b 1 d
+  put sv_ins add b 2 s1
+  put sv_ins add b 3 s2
+  put sv_ins add b 4 SV_NONE
+  put sv_ins add b 5 SV_NONE
+  put sv_ins add b 6 0
+  put sv_ins add b 7 0
+end
+
+fn sv_set_ctl idx ulong s3 ulong uregv ulong immv ulong ctw ulong flagv ulong to void
+  b = mul idx 8
+  put sv_ins add b 4 s3
+  put sv_ins add b 5 uregv
+  put sv_ins add b 6 or and immv 4294967295 shl ctw 32
+  put sv_ins add b 7 flagv
+end
+
+fn sv_emit_kernel to ulong
+  for i ulong 288
+    put sv_phys i i
+  end
+  cAlu = sv_qcw 6 7 7 0 0
+  cWall = sv_qcw 6 7 7 63 0
+  cCmp = sv_qcw 14 7 7 0 0
+  cStg = sv_qcw 4 7 1 0 1
+
+  sv_set_ins 0 7 4 SV_NONE SV_NONE
+  sv_set_ctl 0 SV_NONE 4 856 sv_qcw 4 2 7 0 1 0
+
+  sv_set_ins 1 5 0 SV_NONE SV_NONE
+  sv_set_ctl 1 SV_NONE 4 896 sv_qcw 4 0 7 0 1 0
+
+  sv_set_ins 2 2 12 SV_NONE SV_NONE
+  sv_set_ctl 2 SV_NONE SV_NONE 0 cAlu 0
+
+  sv_set_ins 3 2 13 SV_NONE SV_NONE
+  sv_set_ctl 3 SV_NONE SV_NONE SV_ITERS cAlu 0
+
+  sv_set_ins 4 2 15 SV_NONE SV_NONE
+  sv_set_ctl 4 SV_NONE SV_NONE 1 cAlu 0
+
+  sv_set_ins 5 2 20 SV_NONE SV_NONE
+  sv_set_ctl 5 SV_NONE SV_NONE SV_SENTINEL cAlu 0
+
+  sv_set_ins 6 2 21 SV_NONE SV_NONE
+  sv_set_ctl 6 SV_NONE SV_NONE 1 cAlu 0
+
+  sv_set_ins 7 0 SV_NONE SV_NONE SV_NONE
+  sv_set_ctl 7 SV_NONE SV_NONE 0 cWall 0
+
+  note pc=8: bounded loop (IMAD R21, R21, R12, RZ; IMAD.IADD R12, R15, 1, R12; ISETP.GE R12 >= R13; @!P0 BRA 8)
+  sv_set_ins 8 8 21 21 12
+  sv_set_ctl 8 255 SV_NONE 0 cAlu 0
+
+  sv_set_ins 9 8 12 15 SV_NONE
+  sv_set_ctl 9 12 SV_NONE 1 cAlu 0
+
+  sv_set_ins 10 28 255 12 13
+  sv_set_ctl 10 SV_NONE SV_NONE 0 cCmp 0
+
+  sv_set_ins 11 46 SV_NONE SV_NONE SV_NONE
+  sv_set_ctl 11 SV_NONE SV_NONE 4294967293 cAlu 6
+
+  sv_set_ins 12 12 SV_NONE 0 20
+  sv_set_ctl 12 SV_NONE 4 0 cStg 0
+
+  sv_set_ins 13 0 SV_NONE SV_NONE SV_NONE
+  sv_set_ctl 13 SV_NONE SV_NONE 0 cWall 0
+
+  sv_set_ins 14 23 SV_NONE SV_NONE SV_NONE
+  sv_set_ctl 14 SV_NONE SV_NONE 0 cWall 0
+
+  sv_set_ins 15 45 SV_NONE SV_NONE SV_NONE
+  sv_set_ctl 15 SV_NONE SV_NONE 0 1042944 0
+
+  lins = new ulong 8192 0
+  lphys = new ulong 288 0
+  lcode = new uchar 16384 0
+  for i ulong 128
+    put lins i get sv_ins i
+  end
+  for i ulong 288
+    put lphys i get sv_phys i
+  end
+  lnb = bw_enc_sm121 lins lphys 16 1 lcode
+  for i ulong lnb bound 16384
+    put sv_code i get lcode i
+  end
+  ret lnb
+end
+
+fn sv_build_cmd om long to ulong
+  gbqmd 1
+  a = mapaddr get gbmem 4
+  put gbq1 32 gblo shr a 4
+  put gbq1 33 or uint and shr a 36 2097151 20971520
+  put gbq1 59 gblo shr a 8
+  put gbq1 34 or uint 65536 uint 32
+  put gbq1 35 or uint 131073 shl uint 64 8
+  put gbq1 36 78923784
+  put gbq1 37 0
+  put gbq1 39 1
+  put gbq1 40 1
+  put gbq1 41 1
+  put gbcb 216 32
+  put gbcb 220 1
+  put gbcb 221 1
+  put gbcb 222 1
+  cb = mapaddr get gbmem 1
+  endva = add cb 904
+  put gbcb 212 gbhi endva
+  put gbcb 213 gblo endva
+  put gbused 0 0
+  gbsetup
+  gbmth 0 40 4
+  gbemit 0
+  gbemit 0
+  gbemit 0
+  gbemit 2281701376
+  gbdma cb 224
+  for j ulong 224
+    gbemit get gbcb j
+  end
+  outVa = mapaddr om
+  gbdma add cb 896 2
+  gbemit gblo outVa
+  gbemit gbhi outVa
+  q = mapaddr get gbmem 2
+  gbinline q false
+  gbdma add q 8192 1
+  gbemit 1
+  gbinline add q 4096 true
+  gbtail
+  ret get gbused 0
+end
+
+fn main to int
+  nb = sv_emit_kernel
+  if eq nb 0
+    ret 40
+  end
+  if not nvfull
+    ret 41
+  end
+  if not nvchan
+    z0 = nvstop
+    ret 42
+  end
+  for i ulong 5
+    m = nvalloc 65536 false
+    if le m 0
+      z1 = nvstop
+      ret 43
+    end
+    put gbmem i m
+  end
+  om = nvalloc 65536 false
+  if le om 0
+    z2 = nvstop
+    ret 44
+  end
+  put sv_out_map 0 om
+  put gbmem 5 om
+  put gbmem 6 om
+  put gbmem 7 om
+  if ne mapwrite get gbmem 4 0 sv_code 0 nb long nb
+    z3 = nvstop
+    ret 45
+  end
+  pbn = sv_build_cmd om
+  if ne mapwrite get gbmem 0 0 gbcmd 0 pbn long pbn
+    z4 = nvstop
+    ret 46
+  end
+  r0 = mapset om 0 4 0
+  r1 = mapset get gbmem 2 8192 4 0
+  r2 = mapset get gbmem 3 0 4 0
+  r3 = mapset get gbmem 3 16 4 0
+  if not nvsend get gbmem 0 0 uint div pbn 4
+    z5 = nvstop
+    ret 47
+  end
+  w = write 1 sv_msg_flight 0 len sv_msg_flight
+  for k ulong 3000
+    if eq mapget om 0 4 SV_SENTINEL
+      w2 = write 1 sv_msg_done 0 len sv_msg_done
+      break
+    end
+    sl = sleepns long 1000000
+  end
+  z6 = nvstop
+  ret 0
+end

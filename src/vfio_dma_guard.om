@@ -1,0 +1,235 @@
+note SPDX-License-Identifier: Apache-2.0
+note src/vfio_dma_guard.om -- Pure Seeded Omega (OM-2) DMA/VFIO Lifecycle & UAF Guard
+note Composed after si/directives/om2.om (no standalone om2 header).
+note Enforces RCCA-SPARK-DMA-UAF-20261126 invariants:
+note   RC-1: Fence-before-unmap (refuse unmap while IN_FLIGHT; refuse submit while UNMAPPING/FREE;
+note         revoke VMA pins and require TLB invalidation before slot reclaim; monotonic generation)
+note   RC-2: Strict IOVA/VA disjointness + Spark ACPI IORT RMR & MSI carveout exclusion + 4 KiB alignment
+
+const DG_SLOTS ulong 64
+const DG_FREE ulong 0
+const DG_MAPPED ulong 1
+const DG_INFLIGHT ulong 2
+const DG_UNMAPPING ulong 3
+
+const DG_MAX_IOVA ulong 1099511627776
+const DG_PAGE_MASK ulong 4095
+const DG_MAX_WORDS ulong 2097151
+const DG_MAX_U64 ulong 18446744073709551615
+
+note Spark ACPI IORT RMR + MSI forbidden closed intervals [lo, hi]
+const DG_MSI_LO ulong 134217728
+const DG_MSI_HI ulong 135266303
+const DG_RMR2_LO ulong 2707423232
+const DG_RMR2_HI ulong 3112173567
+const DG_RMR1_LO ulong 10737418240
+const DG_RMR1_HI ulong 12884901887
+const DG_RMR0_LO ulong 12884901888
+const DG_RMR0_HI ulong 12935233535
+
+global dg_state ulong 64
+global dg_iova ulong 64
+global dg_size ulong 64
+global dg_gen ulong 64
+global dg_inflight ulong 64
+global dg_vmapin ulong 64
+global dg_tlbinv ulong 64
+global dg_genseq ulong 1
+global dg_fault ulong 1
+
+fn dg_init to void
+  for i ulong 64
+    put dg_state i 0
+    put dg_iova i 0
+    put dg_size i 0
+    put dg_gen i 0
+    put dg_inflight i 0
+    put dg_vmapin i 0
+    put dg_tlbinv i 0
+  end
+  put dg_genseq 0 1
+  put dg_fault 0 0
+end
+
+fn dg_overlaps a0 ulong a1 ulong b0 ulong b1 ulong to bool
+  if and le a0 b1 le b0 a1
+    ret true
+  end
+  ret false
+end
+
+fn dg_hits_reserved lo ulong hi ulong to bool
+  if dg_overlaps lo hi DG_MSI_LO DG_MSI_HI
+    ret true
+  end
+  if dg_overlaps lo hi DG_RMR2_LO DG_RMR2_HI
+    ret true
+  end
+  if dg_overlaps lo hi DG_RMR1_LO DG_RMR1_HI
+    ret true
+  end
+  if dg_overlaps lo hi DG_RMR0_LO DG_RMR0_HI
+    ret true
+  end
+  ret false
+end
+
+fn dg_slot_of h ulong to ulong
+  if eq h 0
+    ret DG_SLOTS
+  end
+  slot = and h 65535
+  gen = shr h 16
+  if or ge slot DG_SLOTS eq gen 0
+    ret DG_SLOTS
+  end
+  if ne get dg_gen slot gen
+    ret DG_SLOTS
+  end
+  ret slot
+end
+
+fn dg_map iova ulong sz ulong to long
+  if ne get dg_fault 0 0
+    ret neg long 5
+  end
+  if or eq sz 0 or ne and iova DG_PAGE_MASK 0 ne and sz DG_PAGE_MASK 0
+    ret neg long 22
+  end
+  if gt iova sub DG_MAX_U64 sz
+    ret neg long 75
+  end
+  endva = add iova sz
+  if gt endva DG_MAX_IOVA
+    ret neg long 75
+  end
+  hi = sub endva 1
+  if dg_hits_reserved iova hi
+    ret neg long 13
+  end
+  free_slot = ulong DG_SLOTS
+  for i ulong 64
+    st = get dg_state i
+    if eq st DG_FREE
+      if eq free_slot DG_SLOTS
+        free_slot = i
+      end
+    else
+      slo = get dg_iova i
+      shi = sub add slo get dg_size i 1
+      if dg_overlaps iova hi slo shi
+        ret neg long 17
+      end
+    end
+  end
+  if eq free_slot DG_SLOTS
+    ret neg long 24
+  end
+  g = add get dg_genseq 0 1
+  put dg_genseq 0 g
+  put dg_state free_slot DG_MAPPED
+  put dg_iova free_slot iova
+  put dg_size free_slot sz
+  put dg_gen free_slot g
+  put dg_inflight free_slot 0
+  put dg_vmapin free_slot 1
+  put dg_tlbinv free_slot 0
+  ret long or shl g 16 free_slot
+end
+
+fn dg_submit h ulong off ulong words ulong to long
+  slot = dg_slot_of h
+  if ge slot DG_SLOTS
+    ret neg long 2
+  end
+  st = get dg_state slot
+  if eq st DG_FREE
+    ret neg long 2
+  end
+  if eq st DG_UNMAPPING
+    ret neg long 16
+  end
+  if or eq words 0 gt words DG_MAX_WORDS
+    ret neg long 22
+  end
+  if ne and off 3 0
+    ret neg long 22
+  end
+  sz = get dg_size slot
+  if ge off sz
+    ret neg long 22
+  end
+  nbytes = mul words 4
+  if gt nbytes sub sz off
+    ret neg long 22
+  end
+  put dg_state slot DG_INFLIGHT
+  put dg_inflight slot add get dg_inflight slot 1
+  ret 0
+end
+
+fn dg_fence_complete h ulong to long
+  slot = dg_slot_of h
+  if ge slot DG_SLOTS
+    ret neg long 2
+  end
+  inf = get dg_inflight slot
+  if eq inf 0
+    ret neg long 22
+  end
+  ninf = sub inf 1
+  put dg_inflight slot ninf
+  if and eq ninf 0 eq get dg_state slot DG_INFLIGHT
+    put dg_state slot DG_MAPPED
+  end
+  ret 0
+end
+
+fn dg_begin_unmap h ulong to long
+  slot = dg_slot_of h
+  if ge slot DG_SLOTS
+    ret neg long 2
+  end
+  st = get dg_state slot
+  if eq st DG_FREE
+    ret neg long 2
+  end
+  if or eq st DG_UNMAPPING or eq st DG_INFLIGHT gt get dg_inflight slot 0
+    ret neg long 16
+  end
+  put dg_state slot DG_UNMAPPING
+  put dg_vmapin slot 0
+  put dg_tlbinv slot 1
+  ret 0
+end
+
+fn dg_finish_unmap h ulong to long
+  slot = dg_slot_of h
+  if ge slot DG_SLOTS
+    ret neg long 2
+  end
+  if ne get dg_state slot DG_UNMAPPING
+    ret neg long 22
+  end
+  if or ne get dg_inflight slot 0 or ne get dg_vmapin slot 0 ne get dg_tlbinv slot 1
+    ret neg long 16
+  end
+  g = add get dg_genseq 0 1
+  put dg_genseq 0 g
+  put dg_state slot DG_FREE
+  put dg_iova slot 0
+  put dg_size slot 0
+  put dg_gen slot g
+  put dg_inflight slot 0
+  put dg_vmapin slot 0
+  put dg_tlbinv slot 0
+  ret 0
+end
+
+fn dg_unmap h ulong to long
+  r1 = dg_begin_unmap h
+  if ne r1 0
+    ret r1
+  end
+  ret dg_finish_unmap h
+end

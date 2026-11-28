@@ -1,0 +1,755 @@
+note SPDX-License-Identifier: Apache-2.0
+note src/gb10_contract_100.om -- Lane 2 Cross-Repo Contract + N-Cycle GB10 Endurance Gate
+note Compose after: si/directives/om2.om, seed/ng/sha256.om, context.om, vector.om, launch.om, src/vfio_dma_guard.om
+note Usage: omega-gb10-contract-100 <RESIR_SILICON_SASS> <CYCLES> <HELIX_AIEN_M16_OM>
+
+const GC_POISON ulong 3735928559
+const GC_RESI_SENT ulong 1380275017
+const GC_MAX_CYCLES ulong 128
+
+text gc_p_agpu  "/dev/aien-gpu"
+text gc_p_null  "/dev/null"
+text gc_p_stat  "/proc/self/status"
+text gc_t_vrss  "VmRSS:"
+text gc_t_sha   "09ace164820f81eac100f15d4b3150a6791cccf0b01331f29d8e8df1bfedd50e"
+text gc_t_hex   "0123456789abcdef"
+
+text gc_m_use   "usage: omega-gb10-contract-100 <RESIR_SILICON_SASS> <CYCLES> <HELIX_AIEN_M16_OM>\n"
+text gc_m_agpu  "AIEN_GPU_QUARANTINE_CHECK=/dev/aien-gpu absent rc="
+text gc_m_abi   "CROSS_REPO_ABI_CONTRACT=PASS source=aien_m16.om agpu_info=2154840336 mem_alloc=3224387873 mem_free=3222815010 chan_create=3225960739 chan_destroy=3222815012 gpput=8332 db_off=144 cls=0xcec0\n"
+text gc_k_agdev "/dev/aien-gpu"
+text gc_k_info  "2154840336"
+text gc_k_alloc "3224387873"
+text gc_k_free  "3222815010"
+text gc_k_chan  "3225960739"
+text gc_k_cdest "3222815012"
+text gc_k_gpput "8332"
+text gc_k_db    "144"
+text gc_m_sass  "RESIR_SILICON_SASS bytes="
+text gc_m_sha   " sha256="
+text gc_m_ok    " verify=EXACT\n"
+text gc_m_bad   "CONTRACT_FAIL step="
+text gc_m_rc    " rc="
+text gc_m_cyc   "CONTRACT_100 PASS cycles="
+text gc_m_pass  " passed="
+text gc_m_fail  " failed="
+text gc_m_min   " min_us="
+text gc_m_p50   " p50_us="
+text gc_m_avg   " avg_us="
+text gc_m_p95   " p95_us="
+text gc_m_p99   " p99_us="
+text gc_m_max   " max_us="
+text gc_m_fd1   "\nLEAK_CHECK fd_first="
+text gc_m_fd2   " fd_last="
+text gc_m_fdd   " fd_delta="
+text gc_m_rs1   " rss_pre_kb="
+text gc_m_rs2   " rss_post_kb="
+text gc_m_out   "\nRESIR_OUT words="
+text gc_m_sent  " sentinel="
+text gc_m_sp    " "
+text gc_m_nl    "\n"
+
+global gc_path uchar 2048
+global gc_argb uchar 64
+global gc_sass uchar 16384
+global gc_sass_len ulong 1
+global gc_in_map long 1
+global gc_out_map long 1
+global gc_dgh ulong 8
+global gc_exp_out ulong 4
+global gc_got_out ulong 4
+global gc_lat_us ulong 128
+global gc_obuf uchar 2048
+global gc_olen ulong 1
+global gc_dbuf uchar 24
+global gc_sbuf uchar 8192
+global gc_hbuf uchar 32768
+global gc_hlen ulong 1
+global gc_stats ulong 8
+
+fn gc_oput c uchar to void
+  n = get gc_olen 0
+  if lt n 2048
+    put gc_obuf n c
+    put gc_olen 0 add n 1
+  end
+end
+
+fn gc_ostr s view uchar * to void
+  for i ulong len s bound 2048
+    gc_oput get s i
+  end
+end
+
+fn gc_odec v ulong to void
+  n = ulong 0
+  x = v
+  put gc_dbuf n uchar add rem x 10 48
+  n = add n 1
+  x = div x 10
+  while gt x 0 bound 24
+    put gc_dbuf n uchar add rem x 10 48
+    n = add n 1
+    x = div x 10
+  end
+  while gt n 0 bound 24
+    n = sub n 1
+    gc_oput get gc_dbuf n
+  end
+end
+
+fn gc_osdec v long to void
+  if lt v 0
+    gc_oput 45
+    gc_odec ulong sub 0 v
+  else
+    gc_odec ulong v
+  end
+end
+
+fn gc_ohex32 v ulong to void
+  gc_oput 48
+  gc_oput 120
+  for i ulong 8
+    sh = mul sub 7 i 4
+    gc_oput get gc_t_hex and shr v sh 15
+  end
+end
+
+fn gc_oflush to void
+  n = get gc_olen 0
+  if gt n 0
+    r = write 1 gc_obuf 0 n
+    put gc_olen 0 0
+  end
+end
+
+fn gc_fail step ulong rc long to int
+  gc_ostr gc_m_bad
+  gc_odec step
+  gc_ostr gc_m_rc
+  gc_osdec rc
+  gc_ostr gc_m_nl
+  gc_oflush
+  ret int step
+end
+
+fn gc_probe_fd to long
+  fd = fopen gc_p_null 0 len gc_p_null 0 0
+  if lt fd 0
+    ret fd
+  end
+  c = fclose int fd
+  ret fd
+end
+
+fn gc_parse_rss_at p0 ulong tot ulong to long
+  p = p0
+  for s ulong 64
+    if ge p tot
+      break
+    end
+    ch = get gc_sbuf p
+    if and ne ch 32 ne ch 9
+      break
+    end
+    p = add p 1
+  end
+  val = ulong 0
+  cnt = ulong 0
+  for d ulong 20
+    if ge p tot
+      break
+    end
+    ch = get gc_sbuf p
+    if or lt ch 48 gt ch 57
+      break
+    end
+    val = add mul val 10 ulong sub ch 48
+    p = add p 1
+    cnt = add cnt 1
+  end
+  if gt cnt 0
+    ret long val
+  end
+  ret neg long 3
+end
+
+fn gc_match_vrss i ulong to bool
+  m = len gc_t_vrss
+  for j ulong m bound 16
+    if ne get gc_sbuf add i j get gc_t_vrss j
+      ret false
+    end
+  end
+  ret true
+end
+
+fn gc_read_rss_kb to long
+  fd = fopen gc_p_stat 0 len gc_p_stat 0 0
+  if lt fd 0
+    ret neg long 1
+  end
+  tot = ulong 0
+  while lt tot 8192 bound 16
+    r = read int fd gc_sbuf tot sub 8192 tot
+    if le r 0
+      break
+    end
+    tot = add tot ulong r
+  end
+  c = fclose int fd
+  m = len gc_t_vrss
+  if lt tot m
+    ret neg long 2
+  end
+  lim = sub tot m
+  for i ulong lim bound 8192
+    if gc_match_vrss i
+      ret gc_parse_rss_at add i m tot
+    end
+  end
+  ret neg long 3
+end
+
+fn gc_check_sass_sha to int
+  for k ulong 32
+    b = ulong get sh_dig k
+    h1 = get gc_t_hex shr b 4
+    h2 = get gc_t_hex and b 15
+    gc_oput h1
+    gc_oput h2
+    p = mul k 2
+    if ne h1 get gc_t_sha p
+      gc_ostr gc_m_nl
+      gc_oflush
+      ret 41
+    end
+    if ne h2 get gc_t_sha add p 1
+      gc_ostr gc_m_nl
+      gc_oflush
+      ret 41
+    end
+  end
+  ret 0
+end
+
+fn gc_hbuf_contains pat view uchar * to bool
+  n = get gc_hlen 0
+  m = len pat
+  if or eq m 0 lt n m
+    ret false
+  end
+  lim = add sub n m 1
+  for i ulong lim bound 32768
+    ok = true
+    for j ulong m bound 64
+      if ne get gc_hbuf add i j get pat j
+        ok = false
+        break
+      end
+    end
+    if ok
+      ret true
+    end
+  end
+  ret false
+end
+
+fn gc_verify_helix_file to int
+  plen = argread 3 gc_path 0 2047
+  if le plen 0
+    ret gc_fail 15 plen
+  end
+  fd = fopen gc_path 0 ulong plen 0 0
+  if lt fd 0
+    ret gc_fail 16 fd
+  end
+  tot = ulong 0
+  while lt tot 32768 bound 64
+    r = read int fd gc_hbuf tot sub 32768 tot
+    if le r 0
+      break
+    end
+    tot = add tot ulong r
+  end
+  c = fclose int fd
+  if eq tot 0
+    ret gc_fail 17 0
+  end
+  put gc_hlen 0 tot
+  if not gc_hbuf_contains gc_k_agdev
+    ret gc_fail 18 1
+  end
+  if not gc_hbuf_contains gc_k_info
+    ret gc_fail 18 2
+  end
+  if not gc_hbuf_contains gc_k_alloc
+    ret gc_fail 18 3
+  end
+  if not gc_hbuf_contains gc_k_free
+    ret gc_fail 18 4
+  end
+  if not gc_hbuf_contains gc_k_chan
+    ret gc_fail 18 5
+  end
+  if not gc_hbuf_contains gc_k_cdest
+    ret gc_fail 18 6
+  end
+  if not gc_hbuf_contains gc_k_gpput
+    ret gc_fail 18 7
+  end
+  if not gc_hbuf_contains gc_k_db
+    ret gc_fail 18 8
+  end
+  ret 0
+end
+
+fn gc_verify_abi_and_sass to int
+  ag = fopen gc_p_agpu 0 len gc_p_agpu 524290 0
+  if ge ag 0
+    c0 = fclose int ag
+    ret gc_fail 10 ag
+  end
+  gc_ostr gc_m_agpu
+  gc_osdec ag
+  gc_ostr gc_m_nl
+  gc_oflush
+
+  rc_hx = gc_verify_helix_file
+  if ne rc_hx 0
+    ret rc_hx
+  end
+
+  plen = argread 1 gc_path 0 2047
+  if le plen 0
+    ret gc_fail 12 plen
+  end
+  fd = fopen gc_path 0 ulong plen 0 0
+  if lt fd 0
+    ret gc_fail 13 fd
+  end
+  tot = ulong 0
+  while lt tot 16384 bound 64
+    r = read int fd gc_sass tot sub 16384 tot
+    if le r 0
+      break
+    end
+    tot = add tot ulong r
+  end
+  c1 = fclose int fd
+  if or eq tot 0 ne rem tot 16 0
+    ret gc_fail 14 long tot
+  end
+  put gc_sass_len 0 tot
+
+  for i ulong tot bound 16384
+    put sh_dat i get gc_sass i
+  end
+  sh_all tot
+
+  gc_ostr gc_m_sass
+  gc_odec tot
+  gc_ostr gc_m_sha
+  rc_sha = gc_check_sass_sha
+  if ne rc_sha 0
+    ret rc_sha
+  end
+  gc_ostr gc_m_ok
+  gc_oflush
+  ret 0
+end
+
+fn gc_seed_io inm long outm long to bool
+  r = mapset inm 0 4 1065353216
+  if ne r 0
+    ret false
+  end
+  r = mapset inm 4 4 1073741824
+  if ne r 0
+    ret false
+  end
+  r = mapset inm 8 4 1056964608
+  if ne r 0
+    ret false
+  end
+  r = mapset inm 12 4 1048576000
+  if ne r 0
+    ret false
+  end
+  r = mapset outm 0 4 GC_POISON
+  if ne r 0
+    ret false
+  end
+  r = mapset outm 4 4 GC_POISON
+  if ne r 0
+    ret false
+  end
+  r = mapset outm 8 4 GC_POISON
+  if ne r 0
+    ret false
+  end
+  r = mapset outm 12 4 GC_POISON
+  if ne r 0
+    ret false
+  end
+  r = mapset outm 16 4 GC_POISON
+  if ne r 0
+    ret false
+  end
+  r = mapset outm 20 4 GC_POISON
+  if ne r 0
+    ret false
+  end
+  ret true
+end
+
+fn gc_build_resir_cmd to ulong
+  gbqmd 1
+  a = mapaddr get gbmem 4
+  put gbq1 32 gblo shr a 4
+  put gbq1 33 or uint and shr a 36 2097151 20971520
+  put gbq1 59 gblo shr a 8
+  put gbq1 34 or uint 65536 uint 32
+  put gbq1 35 or uint 131073 shl uint 64 8
+  put gbq1 36 78923784
+  put gbq1 37 0
+  put gbq1 39 1
+  put gbq1 40 1
+  put gbq1 41 1
+  put gbcb 216 32
+  put gbcb 220 1
+  put gbcb 221 1
+  put gbcb 222 1
+  cb = mapaddr get gbmem 1
+  endva = add cb 924
+  put gbcb 212 gbhi endva
+  put gbcb 213 gblo endva
+  put gbused 0 0
+  gbsetup
+  gbmth 0 40 4
+  gbemit 0
+  gbemit 0
+  gbemit 0
+  gbemit 2281701376
+  gbdma cb 224
+  for j ulong 224
+    gbemit get gbcb j
+  end
+  inVa = mapaddr get gc_in_map 0
+  outVa = mapaddr get gc_out_map 0
+  sentVa = add outVa 16
+  gbdma add cb 896 6
+  gbemit gblo inVa
+  gbemit gbhi inVa
+  gbemit gblo outVa
+  gbemit gbhi outVa
+  gbemit gblo sentVa
+  gbemit gbhi sentVa
+  q = mapaddr get gbmem 2
+  gbinline q false
+  gbdma add q 8192 1
+  gbemit 1
+  gbinline add q 4096 true
+  gbtail
+  ret get gbused 0
+end
+
+fn gc_map_all to long
+  dg_init
+  for i ulong 5
+    m = nvalloc 65536 false
+    if le m 0
+      ret 51
+    end
+    put gbmem i m
+    dh = dg_map mapaddr m 65536
+    if le dh 0
+      ret 52
+    end
+    put gc_dgh i ulong dh
+  end
+  inm = nvalloc 65536 false
+  if le inm 0
+    ret 53
+  end
+  put gc_in_map 0 inm
+  dh5 = dg_map mapaddr inm 65536
+  if le dh5 0
+    ret 54
+  end
+  put gc_dgh 5 ulong dh5
+  outm = nvalloc 65536 false
+  if le outm 0
+    ret 55
+  end
+  put gc_out_map 0 outm
+  dh6 = dg_map mapaddr outm 65536
+  if le dh6 0
+    ret 56
+  end
+  put gc_dgh 6 ulong dh6
+  put gbmem 5 inm
+  put gbmem 6 outm
+  put gbmem 7 outm
+  ret 0
+end
+
+fn gc_unmap_all to bool
+  for i ulong 7
+    h = get gc_dgh i
+    if ne h 0
+      if ne dg_unmap h 0
+        ret false
+      end
+      put gc_dgh i 0
+    end
+  end
+  ret true
+end
+
+fn gc_abort_cyc code long to long
+  z = nvstop
+  ret code
+end
+
+fn gc_check_out cyc ulong to long
+  outm = get gc_out_map 0
+  if ne mapget outm 16 4 GC_RESI_SENT
+    ret gc_abort_cyc 71
+  end
+  w0 = mapget outm 0 4
+  w1 = mapget outm 4 4
+  w2 = mapget outm 8 4
+  w3 = mapget outm 12 4
+  if eq w0 GC_POISON
+    ret gc_abort_cyc 72
+  end
+  if eq cyc 0
+    put gc_exp_out 0 w0
+    put gc_exp_out 1 w1
+    put gc_exp_out 2 w2
+    put gc_exp_out 3 w3
+  else
+    if ne w0 get gc_exp_out 0
+      ret gc_abort_cyc 73
+    end
+    if ne w1 get gc_exp_out 1
+      ret gc_abort_cyc 73
+    end
+    if ne w2 get gc_exp_out 2
+      ret gc_abort_cyc 73
+    end
+    if ne w3 get gc_exp_out 3
+      ret gc_abort_cyc 73
+    end
+  end
+  put gc_got_out 0 w0
+  put gc_got_out 1 w1
+  put gc_got_out 2 w2
+  put gc_got_out 3 w3
+  ret 0
+end
+
+fn gc_run_one_cycle cyc ulong to long
+  if not nvfull
+    ret 61
+  end
+  if not nvchan
+    ret gc_abort_cyc 62
+  end
+  if or ne ulong get nvcls 0 52928 ne get nvsm 0 2564
+    ret gc_abort_cyc 62
+  end
+  rm = gc_map_all
+  if ne rm 0
+    ret gc_abort_cyc rm
+  end
+  slen = get gc_sass_len 0
+  if ne mapwrite get gbmem 4 0 gc_sass 0 slen long slen
+    ret gc_abort_cyc 63
+  end
+  if not gc_seed_io get gc_in_map 0 get gc_out_map 0
+    ret gc_abort_cyc 64
+  end
+  pbn = gc_build_resir_cmd
+  if ne mapwrite get gbmem 0 0 gbcmd 0 pbn long pbn
+    ret gc_abort_cyc 65
+  end
+  r0 = mapset get gbmem 2 8192 4 0
+  r0 = mapset get gbmem 3 0 4 0
+  r0 = mapset get gbmem 3 16 4 0
+  wds = div pbn 4
+  if ne dg_submit get gc_dgh 0 0 wds 0
+    ret gc_abort_cyc 66
+  end
+  if not nvsend get gbmem 0 0 uint wds
+    ret gc_abort_cyc 67
+  end
+  if not nvwait get gbmem 3 16 1179010630 5000000000
+    ret gc_abort_cyc 68
+  end
+  if ne mapget get gbmem 3 0 4 1145324612
+    ret gc_abort_cyc 69
+  end
+  if ne dg_fence_complete get gc_dgh 0 0
+    ret gc_abort_cyc 70
+  end
+  rc_out = gc_check_out cyc
+  if ne rc_out 0
+    ret rc_out
+  end
+  if not gc_unmap_all
+    ret gc_abort_cyc 74
+  end
+  if not nvstop
+    ret 75
+  end
+  if or ne get nvstate 0 0 ne get nvfault 0 0
+    ret 76
+  end
+  ret 0
+end
+
+fn gc_sort_lats n ulong to void
+  for i ulong n bound 128
+    j = add i 1
+    while lt j n bound 128
+      a = get gc_lat_us i
+      b = get gc_lat_us j
+      if gt a b
+        put gc_lat_us i b
+        put gc_lat_us j a
+      end
+      j = add j 1
+    end
+  end
+end
+
+fn gc_parse_cycles to ulong
+  n = argread 2 gc_argb 0 63
+  if le n 0
+    ret 0
+  end
+  v = ulong 0
+  for i ulong ulong n bound 32
+    ch = get gc_argb i
+    if or lt ch 48 gt ch 57
+      ret 0
+    end
+    v = add mul v 10 ulong sub ch 48
+  end
+  ret v
+end
+
+fn gc_print_summary cycles ulong fd_first long fd_last long rss_pre long rss_post long to void
+  gc_sort_lats cycles
+  p50_us = get gc_lat_us div sub cycles 1 2
+  p95_us = get gc_lat_us div mul sub cycles 1 95 100
+  p99_us = get gc_lat_us div mul sub cycles 1 99 100
+  avg_us = div get gc_stats 2 cycles
+
+  gc_ostr gc_m_cyc
+  gc_odec cycles
+  gc_ostr gc_m_pass
+  gc_odec get gc_stats 0
+  gc_ostr gc_m_fail
+  gc_odec get gc_stats 1
+  gc_ostr gc_m_min
+  gc_odec get gc_stats 3
+  gc_ostr gc_m_p50
+  gc_odec p50_us
+  gc_ostr gc_m_avg
+  gc_odec avg_us
+  gc_ostr gc_m_p95
+  gc_odec p95_us
+  gc_ostr gc_m_p99
+  gc_odec p99_us
+  gc_ostr gc_m_max
+  gc_odec get gc_stats 4
+  gc_ostr gc_m_fd1
+  gc_osdec fd_first
+  gc_ostr gc_m_fd2
+  gc_osdec fd_last
+  gc_ostr gc_m_fdd
+  gc_osdec sub fd_last fd_first
+  gc_ostr gc_m_rs1
+  gc_osdec rss_pre
+  gc_ostr gc_m_rs2
+  gc_osdec rss_post
+  gc_ostr gc_m_out
+  gc_ohex32 get gc_got_out 0
+  gc_ostr gc_m_sp
+  gc_ohex32 get gc_got_out 1
+  gc_ostr gc_m_sp
+  gc_ohex32 get gc_got_out 2
+  gc_ostr gc_m_sp
+  gc_ohex32 get gc_got_out 3
+  gc_ostr gc_m_sent
+  gc_ohex32 GC_RESI_SENT
+  gc_ostr gc_m_nl
+  gc_oflush
+end
+
+fn main to int
+  if lt argcnt 4
+    gc_ostr gc_m_use
+    gc_oflush
+    ret 2
+  end
+  cycles = gc_parse_cycles
+  if or eq cycles 0 gt cycles GC_MAX_CYCLES
+    gc_ostr gc_m_use
+    gc_oflush
+    ret 2
+  end
+
+  rc_abi = gc_verify_abi_and_sass
+  if ne rc_abi 0
+    ret rc_abi
+  end
+
+  rss_pre = gc_read_rss_kb
+  fd_first = gc_probe_fd
+  put gc_stats 0 0
+  put gc_stats 1 0
+  put gc_stats 2 0
+  put gc_stats 3 18446744073709551615
+  put gc_stats 4 0
+
+  for c ulong cycles bound 128
+    t0 = monons
+    rc = gc_run_one_cycle c
+    t1 = monons
+    if or lt t0 0 or lt t1 0 lt t1 t0
+      ret gc_fail 80 0
+    end
+    dt_us = div ulong sub t1 t0 1000
+    put gc_lat_us c dt_us
+    put gc_stats 2 add get gc_stats 2 dt_us
+    if lt dt_us get gc_stats 3
+      put gc_stats 3 dt_us
+    end
+    if gt dt_us get gc_stats 4
+      put gc_stats 4 dt_us
+    end
+    if ne rc 0
+      put gc_stats 1 add get gc_stats 1 1
+      ret gc_fail add 100 c rc
+    end
+    put gc_stats 0 add get gc_stats 0 1
+  end
+
+  fd_last = gc_probe_fd
+  rss_post = gc_read_rss_kb
+  gc_ostr gc_m_abi
+  gc_print_summary cycles fd_first fd_last rss_pre rss_post
+
+  if ne fd_first fd_last
+    ret gc_fail 90 sub fd_last fd_first
+  end
+  if ne get gc_stats 0 cycles
+    ret gc_fail 91 long get gc_stats 1
+  end
+  ret 0
+end

@@ -1,0 +1,555 @@
+note SPDX-License-Identifier: Apache-2.0
+note src/vfio_dma_uaf_gate.om -- Lane 1 Pure-OM-2 Negative-Control Gate for omega-gpu-vfio
+note Compose after: si/directives/om2.om, gpu/nvidia/native/nvrm/context.om, src/vfio_dma_guard.om
+note Every negative control exits with a deterministic non-zero refusal code when the
+note illegal operation fails closed, and exits 99 (UNEXPECTED_ALLOW) if any guard misses.
+
+text ug_p_vfio "/dev/vfio/vfio"
+text ug_c_vcont "vfio-container-neg"
+text ug_c_omc   "omc-uaf-trap"
+text ug_c_subun "nc-submit-unmap"
+text ug_c_dblun "nc-double-unmap"
+text ug_c_stale "nc-stale-iova"
+text ug_c_alias "nc-alias-rmr"
+text ug_c_oobd  "nc-oob-desc"
+text ug_c_pgb   "nc-page-bound"
+text ug_c_gboob "nc-gb10-oob-live"
+text ug_c_gbdb  "nc-gb10-doorbell-neg"
+text ug_c_gbdbl "nc-gb10-double-submit"
+
+text ug_m_use "usage: omega-vfio-dma-uaf-gate <subcommand>\n"
+text ug_m_vc1 "VFIO_CONTAINER_NEG api="
+text ug_m_vc2 " ext="
+text ug_m_vc3 " rc_map="
+text ug_m_vc4 " rc_unmap="
+text ug_m_vc5 " rc_unmap2="
+text ug_m_vc6 " -> FAIL_CLOSED\n"
+text ug_m_omc "OMC_UAF_TRAP: calling mapget on dropped handle (expect trap 3 / exit 103)\n"
+text ug_m_nc  "NEG_CTRL PASS id="
+text ug_m_fail "NEG_CTRL FAIL_UNEXPECTED_ALLOW id="
+text ug_m_rc  " rc="
+text ug_m_nl  "\n"
+
+global ug_arg uchar 256
+global ug_argn ulong 1
+global ug_vbuf uchar 256
+global ug_obuf uchar 1024
+global ug_olen ulong 1
+global ug_dbuf uchar 24
+
+fn ug_oput c uchar to void
+  n = get ug_olen 0
+  if lt n 1024
+    put ug_obuf n c
+    put ug_olen 0 add n 1
+  end
+end
+
+fn ug_ostr s view uchar * to void
+  for i ulong len s bound 1024
+    ug_oput get s i
+  end
+end
+
+fn ug_odec v ulong to void
+  n = ulong 0
+  x = v
+  put ug_dbuf n uchar add rem x 10 48
+  n = add n 1
+  x = div x 10
+  while gt x 0 bound 24
+    put ug_dbuf n uchar add rem x 10 48
+    n = add n 1
+    x = div x 10
+  end
+  while gt n 0 bound 24
+    n = sub n 1
+    ug_oput get ug_dbuf n
+  end
+end
+
+fn ug_osdec v long to void
+  if lt v 0
+    ug_oput 45
+    ug_odec ulong sub 0 v
+  else
+    ug_odec ulong v
+  end
+end
+
+fn ug_oflush to void
+  n = get ug_olen 0
+  if gt n 0
+    r = write 1 ug_obuf 0 n
+    put ug_olen 0 0
+  end
+end
+
+fn ug_zbuf to void
+  for i ulong 256
+    put ug_vbuf i 0
+  end
+end
+
+fn ug_wr32 off ulong v ulong to void
+  for i ulong 4
+    put ug_vbuf add off i uchar and shr v mul i 8 255
+  end
+end
+
+fn ug_wr64 off ulong v ulong to void
+  for i ulong 8
+    put ug_vbuf add off i uchar and shr v mul i 8 255
+  end
+end
+
+fn ug_eq_cmd lit view uchar * to bool
+  n = get ug_argn 0
+  if ne n len lit
+    ret false
+  end
+  for i ulong n bound 256
+    if ne get ug_arg i get lit i
+      ret false
+    end
+  end
+  ret true
+end
+
+fn ug_pass cid view uchar * code int detail long to int
+  ug_ostr ug_m_nc
+  ug_ostr cid
+  ug_ostr ug_m_rc
+  ug_osdec detail
+  ug_ostr ug_m_nl
+  ug_oflush
+  ret code
+end
+
+fn ug_fail cid view uchar * detail long to int
+  ug_ostr ug_m_fail
+  ug_ostr cid
+  ug_ostr ug_m_rc
+  ug_osdec detail
+  ug_ostr ug_m_nl
+  ug_oflush
+  ret 99
+end
+
+fn ug_run_vfio_container_neg to int
+  cfd = int fopen ug_p_vfio 0 len ug_p_vfio 2 0
+  if lt cfd 0
+    ret ug_fail ug_c_vcont long cfd
+  end
+  api = vfioctl cfd uint 15204 ug_vbuf 0 0
+  ug_zbuf
+  ug_wr32 0 3
+  ext = vfioctl cfd uint 15205 ug_vbuf 0 4
+  if or ne api 0 ne ext 1
+    c0 = fclose cfd
+    ret ug_fail ug_c_vcont api
+  end
+  h = mapnew neg int 1 0 4096 3 34
+  if le h 0
+    c1 = fclose cfd
+    ret ug_fail ug_c_vcont h
+  end
+  ug_zbuf
+  ug_wr32 4 3
+  ug_wr64 8 ulong h
+  ug_wr64 16 3221225472
+  rc_map = vfioctl cfd uint 15217 ug_vbuf 0 32
+
+  ug_zbuf
+  ug_wr32 4 0
+  ug_wr64 8 3221225472
+  ug_wr64 16 4096
+  rc_un1 = vfioctl cfd uint 15218 ug_vbuf 0 24
+
+  ug_zbuf
+  ug_wr32 4 0
+  ug_wr64 8 3221225472
+  ug_wr64 16 4096
+  rc_un2 = vfioctl cfd uint 15218 ug_vbuf 0 24
+
+  d = mapdrop h
+  c2 = fclose cfd
+
+  ug_ostr ug_m_vc1
+  ug_osdec api
+  ug_ostr ug_m_vc2
+  ug_osdec ext
+  ug_ostr ug_m_vc3
+  ug_osdec rc_map
+  ug_ostr ug_m_vc4
+  ug_osdec rc_un1
+  ug_ostr ug_m_vc5
+  ug_osdec rc_un2
+  ug_ostr ug_m_vc6
+  ug_oflush
+
+  if or ge rc_map 0 or ge rc_un1 0 ge rc_un2 0
+    ret 99
+  end
+  ret 31
+end
+
+fn ug_run_omc_uaf_trap to int
+  ug_ostr ug_m_omc
+  ug_oflush
+  h = mapnew neg int 1 0 4096 3 34
+  if le h 0
+    ret 98
+  end
+  r1 = mapset h 0 4 305419896
+  d = mapdrop h
+  if ne d 0
+    ret 98
+  end
+  v = mapget h 0 4
+  ret 99
+end
+
+fn ug_run_nc_submit_unmap to int
+  dg_init
+  h = dg_map 3221225472 65536
+  if le h 0
+    ret 98
+  end
+  uh = ulong h
+  if ne dg_submit uh 0 64 0
+    ret 98
+  end
+  r_un = dg_unmap uh
+  if ge r_un 0
+    ret ug_fail ug_c_subun r_un
+  end
+  if ne dg_fence_complete uh 0
+    ret 98
+  end
+  if ne dg_begin_unmap uh 0
+    ret 98
+  end
+  r_sub = dg_submit uh 0 64
+  if ge r_sub 0
+    ret ug_fail ug_c_subun r_sub
+  end
+  if ne dg_finish_unmap uh 0
+    ret 98
+  end
+  ret ug_pass ug_c_subun 21 r_un
+end
+
+fn ug_run_nc_double_unmap to int
+  dg_init
+  h = dg_map 3221225472 4096
+  if le h 0
+    ret 98
+  end
+  uh = ulong h
+  if ne dg_unmap uh 0
+    ret 98
+  end
+  r2 = dg_unmap uh
+  if ge r2 0
+    ret ug_fail ug_c_dblun r2
+  end
+  ret ug_pass ug_c_dblun 22 r2
+end
+
+fn ug_run_nc_stale_iova to int
+  dg_init
+  h1 = dg_map 3221225472 8192
+  if le h1 0
+    ret 98
+  end
+  uh1 = ulong h1
+  if ne dg_unmap uh1 0
+    ret 98
+  end
+  r1 = dg_submit uh1 0 16
+  if ge r1 0
+    ret ug_fail ug_c_stale r1
+  end
+  h2 = dg_map 3221225472 8192
+  if le h2 0
+    ret 98
+  end
+  r2 = dg_submit uh1 0 16
+  if ge r2 0
+    ret ug_fail ug_c_stale r2
+  end
+  if ne dg_unmap ulong h2 0
+    ret 98
+  end
+  ret ug_pass ug_c_stale 23 r2
+end
+
+fn ug_run_nc_alias_rmr to int
+  dg_init
+  h = dg_map 3221225472 65536
+  if le h 0
+    ret 98
+  end
+  r_ov1 = dg_map 3221229568 4096
+  if ge r_ov1 0
+    ret ug_fail ug_c_alias r_ov1
+  end
+  r_msi = dg_map DG_MSI_LO 4096
+  if ge r_msi 0
+    ret ug_fail ug_c_alias r_msi
+  end
+  r_rmr2 = dg_map DG_RMR2_LO 4096
+  if ge r_rmr2 0
+    ret ug_fail ug_c_alias r_rmr2
+  end
+  r_rmr1 = dg_map DG_RMR1_LO 4096
+  if ge r_rmr1 0
+    ret ug_fail ug_c_alias r_rmr1
+  end
+  r_rmr0 = dg_map DG_RMR0_LO 4096
+  if ge r_rmr0 0
+    ret ug_fail ug_c_alias r_rmr0
+  end
+  if ne dg_unmap ulong h 0
+    ret 98
+  end
+  ret ug_pass ug_c_alias 24 r_ov1
+end
+
+fn ug_run_nc_oob_desc to int
+  dg_init
+  h = dg_map 3221225472 4096
+  if le h 0
+    ret 98
+  end
+  uh = ulong h
+  r1 = dg_submit uh 0 0
+  if ge r1 0
+    ret ug_fail ug_c_oobd r1
+  end
+  r2 = dg_submit uh 0 2097152
+  if ge r2 0
+    ret ug_fail ug_c_oobd r2
+  end
+  r3 = dg_submit uh 2 4
+  if ge r3 0
+    ret ug_fail ug_c_oobd r3
+  end
+  r4 = dg_submit uh 4096 1
+  if ge r4 0
+    ret ug_fail ug_c_oobd r4
+  end
+  r5 = dg_submit uh 4092 2
+  if ge r5 0
+    ret ug_fail ug_c_oobd r5
+  end
+  r6 = dg_submit uh sub DG_MAX_U64 15 8
+  if ge r6 0
+    ret ug_fail ug_c_oobd r6
+  end
+  if ne dg_unmap uh 0
+    ret 98
+  end
+  ret ug_pass ug_c_oobd 25 r5
+end
+
+fn ug_run_nc_page_bound to int
+  dg_init
+  r1 = dg_map 3221225473 4096
+  if ge r1 0
+    ret ug_fail ug_c_pgb r1
+  end
+  r2 = dg_map 3221225472 4095
+  if ge r2 0
+    ret ug_fail ug_c_pgb r2
+  end
+  r3 = dg_map 3221225472 0
+  if ge r3 0
+    ret ug_fail ug_c_pgb r3
+  end
+  r4 = dg_map DG_MAX_IOVA 4096
+  if ge r4 0
+    ret ug_fail ug_c_pgb r4
+  end
+  r5 = dg_map sub DG_MAX_U64 4095 8192
+  if ge r5 0
+    ret ug_fail ug_c_pgb r5
+  end
+  r6 = dg_map sub DG_RMR2_LO 4096 8192
+  if ge r6 0
+    ret ug_fail ug_c_pgb r6
+  end
+  ret ug_pass ug_c_pgb 26 r6
+end
+
+fn ug_run_nc_gb10_oob_live to int
+  if not nvfull
+    ret 98
+  end
+  if not nvchan
+    z0 = nvstop
+    ret 98
+  end
+  m = nvalloc 4096 false
+  if le m 0
+    z1 = nvstop
+    ret 98
+  end
+  if nvsend 9999 0 4
+    z2 = nvstop
+    ret ug_fail ug_c_gboob get nverr 0
+  end
+  if nvsend m 0 0
+    z3 = nvstop
+    ret ug_fail ug_c_gboob get nverr 0
+  end
+  if nvsend m 2 4
+    z4 = nvstop
+    ret ug_fail ug_c_gboob get nverr 0
+  end
+  if nvsend m 4096 1
+    z5 = nvstop
+    ret ug_fail ug_c_gboob get nverr 0
+  end
+  if nvsend m 4092 2
+    z6 = nvstop
+    ret ug_fail ug_c_gboob get nverr 0
+  end
+  if nvwait m 0 1 1000000
+    z7 = nvstop
+    ret ug_fail ug_c_gboob get nverr 0
+  end
+  err_snap = get nverr 0
+  if not nvstop
+    ret 98
+  end
+  ret ug_pass ug_c_gboob 27 err_snap
+end
+
+fn ug_run_nc_gb10_doorbell_neg to int
+  if not nvfull
+    ret 98
+  end
+  if not nvchan
+    z0 = nvstop
+    ret 98
+  end
+  pb = nvalloc 4096 false
+  mk = nvalloc 4096 false
+  if or le pb 0 le mk 0
+    z1 = nvstop
+    ret 98
+  end
+  mva = mapaddr mk
+  r = mapset pb 0 4 536944640
+  r = mapset pb 4 4 ulong get nvcls 0
+  r = mapset pb 8 4 537198615
+  r = mapset pb 12 4 and mva 4294967295
+  r = mapset pb 16 4 shr mva 32
+  r = mapset pb 20 4 381747182
+  r = mapset pb 24 4 0
+  r = mapset pb 28 4 1048577
+  cpufence
+  gpe = or or mapaddr pb shl ulong 8 42 2199023255552
+  fifo = get nvfifo 0
+  r = mapset fifo 0 8 gpe
+  cpufence
+  r = mapset fifo 8332 4 1
+  cpufence
+  z_slp = sleepns long 25000000
+  got = mapget mk 0 4
+  st_ok = nvstop
+  if or ne got 0 not st_ok
+    ret ug_fail ug_c_gbdb long got
+  end
+  ret ug_pass ug_c_gbdb 28 0
+end
+
+fn ug_run_nc_gb10_double_submit to int
+  if not nvfull
+    ret 98
+  end
+  if not nvchan
+    z0 = nvstop
+    ret 98
+  end
+  pb = nvalloc 4096 false
+  mk = nvalloc 4096 false
+  if or le pb 0 le mk 0
+    z1 = nvstop
+    ret 98
+  end
+  mva = mapaddr mk
+  r = mapset pb 0 4 536944640
+  r = mapset pb 4 4 ulong get nvcls 0
+  r = mapset pb 8 4 537198615
+  r = mapset pb 12 4 and mva 4294967295
+  r = mapset pb 16 4 shr mva 32
+  r = mapset pb 20 4 381747182
+  r = mapset pb 24 4 0
+  r = mapset pb 28 4 1048577
+  if not nvsend pb 0 8
+    z2 = nvstop
+    ret 98
+  end
+  dbl_ok = nvsend pb 0 8
+  dbl_err = get nverr 0
+  w_ok = nvwait mk 0 381747182 2000000000
+  st_ok = nvstop
+  if or dbl_ok or ne dbl_err neg long 16 or not w_ok not st_ok
+    ret ug_fail ug_c_gbdbl dbl_err
+  end
+  ret ug_pass ug_c_gbdbl 29 dbl_err
+end
+
+fn main to int
+  if lt argcnt 2
+    ug_ostr ug_m_use
+    ug_oflush
+    ret 2
+  end
+  n = argread 1 ug_arg 0 255
+  if le n 0
+    ret 2
+  end
+  put ug_argn 0 ulong n
+
+  if ug_eq_cmd ug_c_vcont
+    ret ug_run_vfio_container_neg
+  end
+  if ug_eq_cmd ug_c_omc
+    ret ug_run_omc_uaf_trap
+  end
+  if ug_eq_cmd ug_c_subun
+    ret ug_run_nc_submit_unmap
+  end
+  if ug_eq_cmd ug_c_dblun
+    ret ug_run_nc_double_unmap
+  end
+  if ug_eq_cmd ug_c_stale
+    ret ug_run_nc_stale_iova
+  end
+  if ug_eq_cmd ug_c_alias
+    ret ug_run_nc_alias_rmr
+  end
+  if ug_eq_cmd ug_c_oobd
+    ret ug_run_nc_oob_desc
+  end
+  if ug_eq_cmd ug_c_pgb
+    ret ug_run_nc_page_bound
+  end
+  if ug_eq_cmd ug_c_gboob
+    ret ug_run_nc_gb10_oob_live
+  end
+  if ug_eq_cmd ug_c_gbdb
+    ret ug_run_nc_gb10_doorbell_neg
+  end
+  if ug_eq_cmd ug_c_gbdbl
+    ret ug_run_nc_gb10_double_submit
+  end
+
+  ug_ostr ug_m_use
+  ug_oflush
+  ret 2
+end
