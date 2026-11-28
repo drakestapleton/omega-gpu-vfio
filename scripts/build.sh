@@ -25,3 +25,4 @@ build_one() {
 build_one vfio_probe.om omega-vfio-probe
 build_one bar0_ident.om omega-bar0-ident
 build_one iort_audit.om omega-iort-audit
+build_one iort_patch.om omega-iort-patch

@@ -1,0 +1,227 @@
+om2
+note SPDX-License-Identifier: Apache-2.0
+note iort_patch.om -- 100% Pure Seeded Omega (OM-2) ACPI IORT RMR Override Builder
+note Reads /sys/firmware/acpi/tables/IORT, verifies signature/length/checksum, sets
+note ACPI_IORT_RMR_REMAP_PERMITTED (bit 0) on strict RMR (type=6) nodes, increments
+note ACPI SDT OEM Revision (+1) so Linux CONFIG_ACPI_TABLE_UPGRADE accepts it,
+note recomputes the 8-bit ACPI checksum, and writes iort.aml in the current directory.
+
+text p_in   "/sys/firmware/acpi/tables/IORT"
+text p_out  "iort.aml"
+text m_ok1  "OMEGA_IORT_PATCH: PASS len="
+text m_ok2  " patched_rmr="
+text m_ok3  " old_oem_rev="
+text m_ok4  " new_oem_rev="
+text m_ok5  " old_cksum="
+text m_ok6  " new_cksum="
+text m_ok7  " checksum_ok=1\n"
+text m_err  "OMEGA_IORT_PATCH: FAIL step="
+text m_rc   " rc="
+text m_nl   "\n"
+text hexdig "0123456789abcdef"
+
+global ibuf uchar 65536
+global obuf uchar 4096
+global olen ulong 1
+
+fn oput c uchar to void
+n = get olen 0
+if lt n 4096
+put obuf n c
+put olen 0 add n 1
+end
+end
+
+fn ostr s view uchar * to void
+for i ulong len s
+oput get s i
+end
+end
+
+fn odec v ulong to void
+d = new uchar 24 0
+n = ulong 0
+x = v
+put d n uchar add rem x 10 48
+n = add n 1
+x = div x 10
+while gt x 0 bound 24
+put d n uchar add rem x 10 48
+n = add n 1
+x = div x 10
+end
+while gt n 0 bound 24
+n = sub n 1
+oput get d n
+end
+end
+
+fn osdec v long to void
+if lt v 0
+oput 45
+odec ulong sub 0 v
+else
+odec ulong v
+end
+end
+
+fn ohex32 v ulong to void
+oput 48
+oput 120
+for i ulong 8
+sh = mul sub 7 i 4
+oput get hexdig and shr v sh 15
+end
+end
+
+fn oflush to void
+n = get olen 0
+if gt n 0
+r = write 1 obuf 0 n
+put olen 0 0
+end
+end
+
+fn fail step ulong rc long to int
+ostr m_err
+odec step
+ostr m_rc
+osdec rc
+ostr m_nl
+oflush
+ret int step
+end
+
+fn rd16 off ulong to ulong
+ret or ulong get ibuf off shl ulong get ibuf add off 1 8
+end
+
+fn rd32 off ulong to ulong
+v = ulong 0
+for i ulong 4
+v = or v shl ulong get ibuf add off i mul i 8
+end
+ret v
+end
+
+fn wr32 off ulong v ulong to void
+for i ulong 4
+put ibuf add off i uchar and shr v mul i 8 255
+end
+end
+
+fn acpi_sum tot ulong to ulong
+acc = ulong 0
+idx = ulong 0
+while lt idx tot bound 65536
+acc = and add acc ulong get ibuf idx 255
+idx = add idx 1
+end
+ret acc
+end
+
+fn patch_rmr_nodes tot ulong to ulong
+nnodes = rd32 36
+pos = rd32 40
+patched = ulong 0
+for i ulong nnodes bound 512
+if gt add pos 16 tot
+break
+end
+ntype = ulong get ibuf pos
+nlen = rd16 add pos 1
+if eq nlen 0
+break
+end
+if eq ntype 6
+if le add pos 28 tot
+fl = rd32 add pos 16
+if eq and fl 1 0
+wr32 add pos 16 or fl 1
+patched = add patched 1
+end
+end
+end
+pos = add pos nlen
+end
+ret patched
+end
+
+fn main to int
+fd = int fopen p_in 0 len p_in 0 0
+if lt fd 0
+ret fail 1 long fd
+end
+
+tot = ulong 0
+while lt tot 65536 bound 256
+r = read fd ibuf tot sub 65536 tot
+if le r 0
+break
+end
+tot = add tot ulong r
+end
+c = fclose fd
+
+if lt tot 48
+ret fail 2 long tot
+end
+if ne rd32 4 tot
+ret fail 3 long rd32 4
+end
+if or or ne get ibuf 0 73 ne get ibuf 1 79 or ne get ibuf 2 82 ne get ibuf 3 84
+ret fail 4 0
+end
+if ne acpi_sum tot 0
+ret fail 5 long acpi_sum tot
+end
+
+patched = patch_rmr_nodes tot
+if eq patched 0
+ret fail 6 0
+end
+
+old_rev = rd32 24
+new_rev = and add old_rev 1 4294967295
+wr32 24 new_rev
+
+old_ck = ulong get ibuf 9
+put ibuf 9 0
+s = acpi_sum tot
+new_ck = and sub 256 s 255
+put ibuf 9 uchar new_ck
+if ne acpi_sum tot 0
+ret fail 7 long acpi_sum tot
+end
+
+ofd = int fopen p_out 0 len p_out 577 420
+if lt ofd 0
+ret fail 8 long ofd
+end
+wpos = ulong 0
+while lt wpos tot bound 256
+wr = write ofd ibuf wpos sub tot wpos
+if le wr 0
+fc = fclose ofd
+ret fail 9 wr
+end
+wpos = add wpos ulong wr
+end
+fc = fclose ofd
+
+ostr m_ok1
+odec tot
+ostr m_ok2
+odec patched
+ostr m_ok3
+ohex32 old_rev
+ostr m_ok4
+ohex32 new_rev
+ostr m_ok5
+odec old_ck
+ostr m_ok6
+odec new_ck
+ostr m_ok7
+oflush
+ret 0
+end

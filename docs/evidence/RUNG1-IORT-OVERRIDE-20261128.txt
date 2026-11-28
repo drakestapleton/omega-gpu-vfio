@@ -1,0 +1,72 @@
+# Live Hardware Receipt — Pure-Omega Userspace VFIO + ARM SMMUv3 Rung 1 PASS
+Date: 2026-11-28T20:19Z (2026-11-28 14:18 CST)
+Host: DGX Spark (aarch64, Linux 7.0.0-1019-nvidia, 000f:01:00.0 GB20B 10de:2e12)
+Workload Scope: RUNG1_VFIO_SMMUV3_ATTACH_AND_DMA_PASS (zero GPU compute launched; BAR0 identity + MSI-X query + ARM SMMUv3 DMA map/unmap + reserved-region negative control)
+XID_DELTA=0
+KERNEL_OOPS_DELTA=0
+SMMU_FAULT_DELTA=0
+
+## Pure-OM-2 Binaries (Zero C, Zero gcc, Zero custom .ko, Zero nvidia.ko)
+Pinned omc SHA-256: 28fca13d44054e26f78c33d1753fd5c005d08e9144d95985c90bd75b60885072
+- omega-vfio-probe (23620 B): a23d6da53d14d0018d9aa0038f7e203d2f685e45f464becc579466518fafe123
+- omega-bar0-ident (8068 B):  4a9199b97ff1cc73935144dc90f0746146a3ce2cce0dc3f2565c81c751cc5d66
+- omega-iort-audit (8572 B):  3167f7120093977523e4383fe9c65a650af42790a9abfd32eaf4db53e97fb61e
+- omega-iort-patch (8312 B):  b7bd7cb99ca722e07205cf24032b0a34720f9ba4dc1282a4732777787635fb40
+
+## Opt-In Early-Initrd ACPI IORT Override (Zero UEFI/NVRAM/SPI/ESP Touch)
+OMEGA_IORT_PATCH: PASS len=3904 patched_rmr=1 old_oem_rev=0x00000000 new_oem_rev=0x00000001 old_cksum=17 new_cksum=15 checksum_ok=1
+Byte diff vs /sys/firmware/acpi/tables/IORT (strictly 3 bytes changed):
+  off=9    (0x009): 0x11 -> 0x0f (ACPI SDT Checksum)
+  off=24   (0x018): 0x00 -> 0x01 (ACPI SDT OEM Revision +1)
+  off=3112 (0xc28): 0x10 -> 0x11 (RMR_NODE idx=50 flags |= ACPI_IORT_RMR_REMAP_PERMITTED)
+iort.aml SHA-256:                 e960024af43099baf95647b9722caa5e39c246db2ece309e47cd577b081a7db2
+/boot/acpi-iort-override.cpio:    cc74f94e2b590c70d50422fa98ced730a2f1498395921d56423f9b142d6e0b1a
+
+## Live Boot Verification (One-Shot GRUB Entry; Default Stock Ubuntu Untouched)
+grub-editenv list: next_entry=
+dmesg:
+  [    0.000000] ACPI: IORT ACPI table found in initrd [kernel/firmware/acpi/iort.aml][0xf40]
+  [    0.000000] ACPI: Table Upgrade: override [IORT-MEDTEK-MTKSGI  ]
+  [    0.000000] ACPI: IORT 0x0000000087068018 Physical table override, new table: 0x000000206E6BB000
+  [    0.000000] ACPI: IORT 0x000000206E6BB000 000F40 (v06 MEDTEK MTKSGI   00000001 MTK  00000001)
+  [    0.271935] pci 000f:01:00.0: Adding to iommu group 20
+
+omega-iort-audit:
+  OMEGA_IORT_AUDIT: table=/sys/firmware/acpi/tables/IORT len=3904 rev=6 nodes=68
+    RMR_NODE idx=50 flags=0x00000011 remap_permitted=1 mem_ranges=3
+      range[0]: base=0x0000000300000000 len=0x0000000003000000 end=0x0000000302ffffff
+      range[1]: base=0x0000000280000000 len=0x0000000080000000 end=0x00000002ffffffff
+      range[2]: base=0x00000000a1600000 len=0x0000000018200000 end=0x00000000b97fffff
+  OMEGA_IORT_AUDIT: VERDICT=NO_STRICT_RMR_FOUND
+
+/sys/kernel/iommu_groups/20/reserved_regions:
+  0x0000000008000000 0x00000000080fffff msi
+  0x00000000a1600000 0x00000000b97fffff direct-relaxable
+  0x0000000280000000 0x0000000302ffffff direct-relaxable
+
+## Live Rung 1 Execution Output (omega-vfio-probe)
+DMESG_BASE=1554
+DMESG_END=1568
+OMEGA_GPU_VFIO_RUNG1: start
+  vfio_api=0 type1v2_ext=1
+  group20_flags=0x00000001
+  device_fd=5 num_regions=9 num_irqs=5
+  bar0_flags=0x0000000f bar0_size=67108864 bar0_off=0x0000000000000000
+  cfg_off=0x0000070000000000 pci_vid_did=0x2e1210de pci_cmd_sts=0x00100003 pci_rev_cls=0x030000a1
+  BOOT_0=0x1bb000a1 BOOT_1=0x00000000 BOOT_42=0x1bba1000 (pread_match=1)
+  FWSEC_0x5e0=0x000000ff GSP_MB0=0x00000000 GSP_CPUCTL=0x00000010 FAULT_ST=0x00000000
+  MSIX_count=9 MSIX_flags=0x00000009
+  SMMUv3_DMA_map_1MiB@0xc0000000 rc=0 flush_4KiB@0xbffff000 rc=0 neg_reserved_0x08000000 rc=-22 unmap_rc=0/0
+OMEGA_GPU_VFIO_RUNG1: PASS chip=GB20B boot0=0x1bb000a1 boot42=0x1bba1000 smmuv3_isolated=1
+PROBE_RC=0
+
+## Clean Unbind & dmesg Delta (Zero Oops, Zero SMMU Faults, Clean SBR)
+[   54.880962] pci 000f:01:00.0: All device reset methods disabled by user
+[   54.907578] VFIO - User Level meta-driver version: 0.3
+[   54.958029] vfio-pci 000f:01:00.0: vgaarb: VGA decodes changed: olddecodes=io+mem,decodes=none:owns=none
+[   54.966241] iommufd: IOMMUFD is providing /dev/vfio/vfio, not VFIO.
+[   54.967112] vfio-pci 000f:01:00.0: resetting
+[   89.572285] vfio-pci 000f:01:00.0: ready 32767ms after bus reset
+[   89.572436] vfio-pci 000f:01:00.0: reset done
+[   89.579814] vfio-pci 000f:01:00.0: vgaarb: VGA decodes changed: olddecodes=none,decodes=io+mem:owns=none
+Post-run modules: NO_GPU_OR_VFIO_MOD_LOADED
