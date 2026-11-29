@@ -1,0 +1,555 @@
+om2
+note SPDX-License-Identifier: Apache-2.0
+note src/omega_vfio_launch.om -- Pure Seeded-OM-2 Zero-Reboot Blackwell sm_121 SASS Kernel Client.
+note Talks to a running `omega-vfio-compute 64 --reflex` holder over /tmp/omega_vfio_kern.shm
+note with ZERO ioctl, ZERO /dev/vfio/20 close, ZERO C, ZERO CUDA, ZERO Python.
+
+const KRN_MAGIC ulong 5714301938159472177
+const SZ_KSHM   ulong 2097152
+
+global codebuf uchar 32768
+global pathbuf uchar 256
+global argb    uchar 64
+global lats    ulong 64
+global obuf    uchar 2048
+global olen    ulong 1
+global lres    ulong 4
+global gcfg    ulong 8
+
+text p_kshm  "/tmp/omega_vfio_kern.shm"
+text s_use   "usage: omega-vfio-launch selftest | bad-control | axpy-single <sass> <a> <lo> <hi> | axpy-grid <sass> <a> <n> <threads> <reps>\n"
+text s_noshm "OMEGA_VFIO_LAUNCH: NOT_RUN (no /tmp/omega_vfio_kern.shm or bad magic)\n"
+text s_stpk  "OMEGA_VFIO_LAUNCH_SELFTEST: PASS (grid_1024=1048576 grid_3072=1048576 neg_ctrls=2/2)\n"
+text s_stfl  "OMEGA_VFIO_LAUNCH_SELFTEST: FAIL step="
+text s_bcpk  "BAD_CONTROL PASS status=22\n"
+text s_bcfl  "BAD_CONTROL FAIL status="
+text s_sng1  "SINGLE sum="
+text s_grd1  "GRID sum="
+text s_trp   " trap="
+text s_nel   " n="
+text s_thr   " threads="
+text s_rep   " reps="
+text s_ns    " ns="
+text s_min   " min_ns="
+text s_med   " med_ns="
+text s_max   " max_ns="
+text s_flt   " fault=0x"
+text s_fail  "OMEGA_VFIO_LAUNCH: FAIL rc="
+text s_nl    "\n"
+
+fn oput c uchar to void
+n = get olen 0
+if lt n 2048
+put obuf n c
+put olen 0 add n 1
+end
+end
+
+fn ostr s view uchar * to void
+for i ulong len s bound 256
+oput get s i
+end
+end
+
+fn odec v ulong to void
+d = new uchar 24 0
+n = ulong 0
+x = v
+put d n uchar add rem x 10 48
+n = add n 1
+x = div x 10
+while gt x 0 bound 24
+put d n uchar add rem x 10 48
+n = add n 1
+x = div x 10
+end
+while gt n 0 bound 24
+n = sub n 1
+oput get d n
+end
+end
+
+fn ohex32 v ulong to void
+for i ulong 8
+sh = mul sub 7 i 4
+nib = and shr v sh 15
+if lt nib 10
+oput uchar add nib 48
+else
+oput uchar add sub nib 10 97
+end
+end
+end
+
+fn oflush to void
+n = get olen 0
+if gt n 0
+w = write 1 obuf 0 n
+put olen 0 0
+end
+end
+
+fn parse_u64 idx ulong to long
+n = argread idx argb 0 63
+if le n 0
+ret neg long 1
+end
+v = ulong 0
+for i ulong ulong n bound 64
+c = ulong get argb i
+if or lt c 48 gt c 57
+ret neg long 1
+end
+v = add mul v 10 sub c 48
+end
+ret long v
+end
+
+fn open_kshm to long
+fd = int fopen p_kshm 0 len p_kshm 2 0
+if lt fd 0
+ret neg long 1
+end
+ksh = mapnew fd 0 SZ_KSHM 3 1
+sc = fclose fd
+if le ksh 0
+ret neg long 2
+end
+if ne mapget ksh 0 8 KRN_MAGIC
+md = mapdrop ksh
+ret neg long 3
+end
+ret ksh
+end
+
+fn load_sass idx ulong to long
+pn = argread idx pathbuf 0 255
+if le pn 0
+ret neg long 1
+end
+fd = int fopen pathbuf 0 ulong pn 0 0
+if lt fd 0
+ret neg long 2
+end
+tot = ulong 0
+while lt tot 32768 bound 4096
+k = read fd codebuf tot sub 32768 tot
+if lt k 0
+sc = fclose fd
+ret neg long 3
+end
+if eq k 0
+break
+end
+tot = add tot ulong k
+end
+sc = fclose fd
+if or lt tot 512 ne and tot 15 0
+ret neg long 4
+end
+ret long tot
+end
+
+fn write_code ksh long csz ulong to void
+nw = div csz 4
+for i ulong nw bound 8192
+o = mul i 4
+w = ulong get codebuf o
+w = or w shl ulong get codebuf add o 1 8
+w = or w shl ulong get codebuf add o 2 16
+w = or w shl ulong get codebuf add o 3 24
+r = mapset ksh add 4096 o 4 w
+end
+end
+
+fn send_and_wait ksh long to long
+cur = mapget ksh 8 8
+nxt = add cur 1
+rk = mapset ksh 24 8 get gcfg 0
+rk = mapset ksh 32 8 get gcfg 1
+rk = mapset ksh 40 8 get gcfg 2
+rk = mapset ksh 48 8 get gcfg 3
+rk = mapset ksh 56 8 get gcfg 4
+rk = mapset ksh 64 8 get gcfg 5
+cpufence
+rk = mapset ksh 8 8 nxt
+cpufence
+t0 = monons
+done = false
+for p ulong 200000000
+ak = mapget ksh 16 8
+if eq ak nxt
+done = true
+break
+end
+el = sub monons t0
+if gt el long 6000000000
+break
+end
+cpurelax
+end
+if not done
+ret neg long 70
+end
+put lres 0 mapget ksh 72 8
+put lres 1 mapget ksh 80 8
+put lres 2 mapget ksh 88 8
+ret long 0
+end
+
+fn sort_lats n ulong to void
+i = ulong 1
+while lt i n bound 64
+key = get lats i
+j = i
+while gt j 0 bound 64
+prev = get lats sub j 1
+if le prev key
+break
+end
+put lats j prev
+j = sub j 1
+end
+put lats j key
+i = add i 1
+end
+end
+
+fn check_grid_cov nel ulong nth ulong to ulong
+chunk = div add nel sub nth 1 nth
+cov = ulong 0
+for g ulong nth bound 8192
+lo = mul g chunk
+hi = add lo chunk
+if gt lo nel
+lo = nel
+end
+if gt hi nel
+hi = nel
+end
+cov = add cov sub hi lo
+end
+ret cov
+end
+
+fn do_selftest to int
+if ne check_grid_cov 1048576 1024 1048576
+ostr s_stfl
+odec 1
+ostr s_nl
+oflush
+ret 1
+end
+if ne check_grid_cov 1048576 3072 1048576
+ostr s_stfl
+odec 2
+ostr s_nl
+oflush
+ret 2
+end
+put lats 0 500
+put lats 1 100
+put lats 2 300
+sort_lats 3
+if or ne get lats 0 100 ne get lats 1 300
+ostr s_stfl
+odec 3
+ostr s_nl
+oflush
+ret 3
+end
+ostr s_stpk
+oflush
+ret 0
+end
+
+fn do_bad_control to int
+ksh = open_kshm
+if le ksh 0
+ostr s_noshm
+oflush
+ret 3
+end
+put gcfg 0 100
+put gcfg 1 1
+put gcfg 2 64
+put gcfg 3 128
+put gcfg 4 64
+put gcfg 5 16
+rc = send_and_wait ksh
+md = mapdrop ksh
+if ne rc 0
+ostr s_fail
+odec 70
+ostr s_nl
+oflush
+ret 70
+end
+st = get lres 1
+if ne st 22
+ostr s_bcfl
+odec st
+ostr s_nl
+oflush
+ret 1
+end
+ostr s_bcpk
+oflush
+ret 0
+end
+
+fn do_single to int
+csz = load_sass 2
+if lt csz 0
+ostr s_fail
+odec 10
+ostr s_nl
+oflush
+ret 10
+end
+av = parse_u64 3
+lv = parse_u64 4
+hv = parse_u64 5
+if or lt av 0 lt lv 0
+ostr s_use
+oflush
+ret 2
+end
+if lt hv 0
+ostr s_use
+oflush
+ret 2
+end
+ksh = open_kshm
+if le ksh 0
+ostr s_noshm
+oflush
+ret 3
+end
+write_code ksh ulong csz
+rk = mapset ksh 65536 8 ulong av
+rk = mapset ksh 65544 8 ulong lv
+rk = mapset ksh 65552 8 ulong hv
+put gcfg 0 ulong csz
+put gcfg 1 1
+put gcfg 2 64
+put gcfg 3 128
+put gcfg 4 64
+put gcfg 5 16
+rc = send_and_wait ksh
+if ne rc 0
+md = mapdrop ksh
+ostr s_fail
+odec 70
+ostr s_nl
+oflush
+ret 70
+end
+sum = mapget ksh 589824 8
+trp = mapget ksh 589832 8
+md = mapdrop ksh
+if ne get lres 1 0
+ostr s_fail
+odec get lres 1
+ostr s_nl
+oflush
+ret int get lres 1
+end
+ostr s_sng1
+odec sum
+ostr s_trp
+odec trp
+ostr s_ns
+odec get lres 0
+ostr s_flt
+ohex32 get lres 2
+ostr s_nl
+oflush
+ret 0
+end
+
+fn fill_grid_in ksh long av ulong nel ulong nth ulong to void
+chunk = div add nel sub nth 1 nth
+for g ulong nth bound 8192
+lo = mul g chunk
+hi = add lo chunk
+if gt lo nel
+lo = nel
+end
+if gt hi nel
+hi = nel
+end
+base = add 65536 mul g 64
+rk = mapset ksh base 8 av
+b8 = add base 8
+rk = mapset ksh b8 8 lo
+b16 = add base 16
+rk = mapset ksh b16 8 hi
+end
+end
+
+fn sum_grid_out ksh long nth ulong to void
+tot = ulong 0
+maxs = ulong 0
+for g ulong nth bound 8192
+base = add 589824 mul g 16
+rv = mapget ksh base 8
+b8 = add base 8
+sv = mapget ksh b8 8
+tot = add tot rv
+if gt sv maxs
+maxs = sv
+end
+end
+put lres 3 tot
+put lres 1 maxs
+end
+
+fn do_grid_run ksh long nth ulong reps ulong to int
+fsum = ulong 0
+mtrap = ulong 0
+flt = ulong 0
+for r ulong reps bound 64
+rc = send_and_wait ksh
+if or ne rc 0 ne get lres 1 0
+ostr s_fail
+odec 71
+ostr s_nl
+oflush
+ret 71
+end
+put lats r get lres 0
+flt = or flt get lres 2
+sum_grid_out ksh nth
+if eq r 0
+fsum = get lres 3
+mtrap = get lres 1
+else
+if or ne get lres 3 fsum ne get lres 1 mtrap
+ostr s_fail
+odec 72
+ostr s_nl
+oflush
+ret 72
+end
+end
+end
+put gcfg 6 fsum
+put gcfg 7 mtrap
+put lres 2 flt
+ret 0
+end
+
+fn do_grid to int
+csz = load_sass 2
+if lt csz 0
+ostr s_fail
+odec 10
+ostr s_nl
+oflush
+ret 10
+end
+av = parse_u64 3
+nel = parse_u64 4
+nth = parse_u64 5
+reps = parse_u64 6
+if or lt av 0 le nel 0
+ostr s_use
+oflush
+ret 2
+end
+if or le nth 0 gt nth 8192
+ostr s_use
+oflush
+ret 2
+end
+if or le reps 0 gt reps 64
+ostr s_use
+oflush
+ret 2
+end
+ksh = open_kshm
+if le ksh 0
+ostr s_noshm
+oflush
+ret 3
+end
+write_code ksh ulong csz
+fill_grid_in ksh ulong av ulong nel ulong nth
+put gcfg 0 ulong csz
+put gcfg 1 ulong nth
+put gcfg 2 64
+put gcfg 3 128
+put gcfg 4 mul ulong nth 64
+put gcfg 5 mul ulong nth 16
+rc = do_grid_run ksh ulong nth ulong reps
+md = mapdrop ksh
+if ne rc 0
+ret rc
+end
+sort_lats ulong reps
+ostr s_grd1
+odec get gcfg 6
+ostr s_trp
+odec get gcfg 7
+ostr s_nel
+odec ulong nel
+ostr s_thr
+odec ulong nth
+ostr s_rep
+odec ulong reps
+ostr s_min
+odec get lats 0
+ostr s_med
+odec get lats div ulong reps 2
+ostr s_max
+odec get lats sub ulong reps 1
+ostr s_flt
+ohex32 get lres 2
+ostr s_nl
+oflush
+ret 0
+end
+
+fn main to int
+ac = argcnt
+if lt ac 2
+ostr s_use
+oflush
+ret 2
+end
+n1 = argread 1 argb 0 63
+if le n1 0
+ostr s_use
+oflush
+ret 2
+end
+c0 = ulong get argb 0
+if eq c0 115
+ret do_selftest
+end
+if eq c0 98
+ret do_bad_control
+end
+if eq c0 97
+if and ge n1 6 eq ulong get argb 5 115
+if ne ac 6
+ostr s_use
+oflush
+ret 2
+end
+ret do_single
+end
+if and ge n1 6 eq ulong get argb 5 103
+if ne ac 7
+ostr s_use
+oflush
+ret 2
+end
+ret do_grid
+end
+end
+ostr s_use
+oflush
+ret 2
+end

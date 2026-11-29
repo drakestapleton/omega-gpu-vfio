@@ -26,3 +26,10 @@ mv -f "$ROOT/bin/omega-reflex-client.tmp" "$ROOT/bin/omega-reflex-client"
 printf 'BUILT omega-reflex-client (%s bytes) %s\n' \
 	"$(stat -c %s "$ROOT/bin/omega-reflex-client")" \
 	"$(sha256sum "$ROOT/bin/omega-reflex-client" | cut -d' ' -f1)"
+
+"$OMC" < "$ROOT/src/omega_vfio_launch.om" > "$ROOT/bin/omega-vfio-launch.tmp"
+chmod 755 "$ROOT/bin/omega-vfio-launch.tmp"
+mv -f "$ROOT/bin/omega-vfio-launch.tmp" "$ROOT/bin/omega-vfio-launch"
+printf 'BUILT omega-vfio-launch (%s bytes) %s\n' \
+	"$(stat -c %s "$ROOT/bin/omega-vfio-launch")" \
+	"$(sha256sum "$ROOT/bin/omega-vfio-launch" | cut -d' ' -f1)"

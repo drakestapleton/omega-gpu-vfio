@@ -143,9 +143,14 @@ note g_comp: 0=sz_comp_bytes, 1=n_2m_chunks, 2=hold_mode, 3=gib_arg, 4=reflex_mo
 global g_comp ulong 8
 global rfx_lats ulong 256
 const RFX_MAGIC ulong 5714309565136154880
+const KRN_MAGIC ulong 5714301938159472177
+const SZ_KSHM   ulong 2097152
 text p_stop "/tmp/omega_vfio_stop"
 text p_rdy  "/tmp/omega_vfio_holder.ready"
 text p_rshm "/tmp/omega_vfio_reflex.shm"
+text p_kshm "/tmp/omega_vfio_kern.shm"
+global krn_cb0 uint 256
+global krn_cfg ulong 8
 text mc_rfx1 "OMEGA_VFIO_REFLEX_10KHZ: MICROKERNEL_SASS_PASS ticks="
 text mc_rfx2 " min_ns="
 text mc_rfx3 " p50_ns="
@@ -3093,7 +3098,14 @@ put cinfo 24 c_take 65536 4096
 put cinfo 25 c_take 4096 4096
 put cinfo 26 c_take 65536 4096
 put cinfo 27 c_take 4096 4096
-if eq get cinfo 27 0
+put cinfo 36 c_take 4194304 65536
+put cinfo 37 c_take 65536 4096
+put cinfo 38 c_take 4096 4096
+put cinfo 39 c_take 65536 4096
+put cinfo 40 c_take 4096 4096
+put cinfo 41 c_take 524288 4096
+put cinfo 42 c_take 524288 4096
+if or eq get cinfo 27 0 eq get cinfo 42 0
 ret fail 64 neg long 12
 end
 ret tlb_invalidate add IOVA_COMP get cinfo 20
@@ -3823,6 +3835,9 @@ ostr m_nl
 oflush
 ret 16
 end
+if ne krn_selftest 0
+ret 17
+end
 ostr mc_stpk
 oflush
 ret 0
@@ -4032,6 +4047,396 @@ oflush
 ret 0
 end
 
+note --- Zero-Reboot Shared-Memory SASS/QMD Kernel Launch Mailbox (/tmp/omega_vfio_kern.shm) ---
+note krn_cfg: 0=csz, 1=nth, 2=bx, 3=gpr, 4=isz, 5=osz, 6=gx, 7=bcod
+
+fn krn_valid to bool
+csz = get krn_cfg 0
+nth = get krn_cfg 1
+bx = get krn_cfg 2
+gpr = get krn_cfg 3
+isz = get krn_cfg 4
+osz = get krn_cfg 5
+if or lt csz 512 gt csz 32768
+ret false
+end
+if ne and csz 15 0
+ret false
+end
+if or eq nth 0 gt nth 8192
+ret false
+end
+if or eq bx 0 gt bx 1024
+ret false
+end
+if or lt gpr 16 gt gpr 255
+ret false
+end
+if gt mul bx gpr 65536
+ret false
+end
+if or gt isz 524288 ne and isz 3 0
+ret false
+end
+if or gt osz 524288 ne and osz 3 0
+ret false
+end
+ret true
+end
+
+fn krn_fill_cb cbva ulong in_va ulong out_va ulong to void
+bx = get krn_cfg 2
+gx = get krn_cfg 6
+nth = get krn_cfg 1
+for i ulong 256
+put krn_cb0 i 0
+end
+put krn_cb0 0 641859584
+put krn_cb0 1 3
+put krn_cb0 48 2499697920
+put krn_cb0 49 3893478299
+put krn_cb0 62 1048575
+put krn_cb0 64 536870912
+put krn_cb0 65 3
+put krn_cb0 66 570425344
+put krn_cb0 67 3
+put krn_cb0 68 uint shr cbva 32
+put krn_cb0 69 uint and cbva 4294967295
+put krn_cb0 70 604045312
+put krn_cb0 71 3
+put krn_cb0 80 1
+put krn_cb0 82 67158016
+put krn_cb0 83 2
+put krn_cb0 91 1024
+put krn_cb0 180 48
+a896 = add cbva 896
+a924 = add cbva 924
+put krn_cb0 210 uint shr a896 32
+put krn_cb0 211 uint and a896 4294967295
+put krn_cb0 212 uint shr a924 32
+put krn_cb0 213 uint and a924 4294967295
+put krn_cb0 216 uint bx
+put krn_cb0 217 1
+put krn_cb0 218 1
+put krn_cb0 220 uint gx
+put krn_cb0 221 1
+put krn_cb0 222 1
+put krn_cb0 223 16776640
+put krn_cb0 224 uint and in_va 4294967295
+put krn_cb0 225 uint shr in_va 32
+put krn_cb0 226 uint and out_va 4294967295
+put krn_cb0 227 uint shr out_va 32
+put krn_cb0 230 uint nth
+end
+
+fn krn_fill_qmd qva ulong cbva ulong codva ulong to void
+scrva = add qva 16384
+for i ulong 96
+put qmd0 i 0
+put qmd1 i 0
+end
+put qmd0 4 8388610
+put qmd0 10 2293760
+put qmd0 12 uint and shr add qva 4096 8 4294967295
+put qmd0 14 5243392
+put qmd0 34 65537
+put qmd0 35 2049
+put qmd1 4 20905984
+put qmd1 9 3
+put qmd1 10 1638400
+put qmd1 12 uint and shr qva 8 4294967295
+put qmd1 14 793772964
+put qmd1 15 uint and add qva 8192 4294967295
+put qmd1 16 uint shr add qva 8192 32
+put qmd1 17 6
+put qmd1 19 2172715008
+put qmd1 20 56
+put qmd1 22 67108864
+put qmd1 32 uint and shr codva 4 4294967295
+put qmd1 33 or uint and shr codva 36 2097151 20971520
+put qmd1 34 or uint and get krn_cfg 2 65535 uint 65536
+put qmd1 35 or or uint 1 shl uint and get krn_cfg 3 511 8 uint 131072
+put qmd1 36 78923784
+put qmd1 39 uint get krn_cfg 6
+put qmd1 40 1
+put qmd1 41 1
+put qmd1 42 uint and shr cbva 6 4294967295
+put qmd1 43 or uint and shr cbva 38 524287 33554432
+put qmd1 44 uint and shr scrva 6 4294967295
+put qmd1 45 or uint and shr scrva 38 524287 75497472
+put qmd1 52 uint and shr add cbva 768 6 4294967295
+put qmd1 53 or uint and shr add cbva 768 38 524287 8388608
+put qmd1 56 uint and shr scrva 6 4294967295
+put qmd1 57 or uint and shr scrva 38 524287 2147483648
+put qmd1 58 271581201
+put qmd1 59 uint and shr codva 8 4294967295
+end
+
+fn krn_fill_pb qva ulong cbva ulong mva ulong want uint to void
+put pb_cnt 0 0
+pb_w 536944737
+pb_w uint get cinfo 13
+pb_w 536944786
+pb_w 1
+pb_w 536944808
+pb_w 15
+pb_w 536946013
+pb_w 3
+pb_w 536946014
+pb_w 536870912
+pb_w 536946015
+pb_w 1048575
+pb_w 536946007
+pb_w 3
+pb_w 536946008
+pb_w 570425344
+pb_w 536946009
+pb_w 0
+pb_dma cbva 256
+for i ulong 256
+pb_w get krn_cb0 i
+end
+pb_mth 1 792 98
+pb_w or uint 1073741824 uint and shr qva 40 511
+pb_w uint and shr qva 8 4294967295
+for i ulong 96
+pb_w get qmd0 i
+end
+pb_dma add qva 8192 1
+pb_w 1
+pb_mth 1 792 98
+pb_w or uint 1073741824 uint and shr add qva 4096 40 511
+pb_w uint and shr add qva 4096 8 4294967295
+for i ulong 96
+pb_w get qmd1 i
+end
+pb_rel mva 1145324612
+pb_mth 0 40 4
+pb_w 0
+pb_w 0
+pb_w 0
+pb_w 2147483648
+pb_rel add mva 16 want
+end
+
+fn krn_up_code ksh long to void
+bcod = get krn_cfg 7
+nw = div get krn_cfg 0 4
+for i ulong nw bound 8192
+off = mul i 4
+v = mapget ksh add 4096 off 4
+c_w32 add bcod off v
+end
+end
+
+fn krn_up_in ksh long to void
+bin = get cinfo 41
+niw = div get krn_cfg 4 4
+for i ulong niw bound 131072
+off = mul i 4
+v = mapget ksh add 65536 off 4
+c_w32 add bin off v
+end
+end
+
+fn krn_zero_out to void
+bout = get cinfo 42
+now = div get krn_cfg 5 4
+for i ulong now bound 131072
+c_w32 add bout mul i 4 0
+end
+end
+
+fn krn_copy_out ksh long to void
+bout = get cinfo 42
+now = div get krn_cfg 5 4
+for i ulong now bound 131072
+off = mul i 4
+v = c_r32 add bout off
+rk = mapset ksh add 589824 off 4 v
+end
+end
+
+fn krn_copy_pb bpb ulong to ulong
+pcnt = get pb_cnt 0
+for i ulong pcnt bound 2048
+c_w32 add bpb mul i 4 ulong get pb_u32 i
+end
+c_w32 add get cinfo 37 8192 0
+c_w32 get cinfo 40 0
+c_w32 add get cinfo 40 16 0
+cpufence
+ret pcnt
+end
+
+fn krn_submit_and_wait req ulong want uint to long
+bpb = add get cinfo 39 mul and req 15 4096
+pcnt = krn_copy_pb bpb
+gp = get g_comp 5
+slot = and gp 1023
+gpe = or or add VA_COMP bpb shl pcnt 42 ulong 2199023255552
+c_w64 add get cinfo 21 mul slot 8 gpe
+cpufence
+t0 = monons
+c_w32 add get cinfo 21 8332 and add slot 1 1023
+cpufence
+bar_w32 OFF_DOORBELL get cinfo 16
+cpufence
+got = ulong 0
+for p ulong 200000000
+got = c_r32 add get cinfo 40 16
+if eq got ulong want
+break
+end
+if gt sub monons t0 long 5000000000
+break
+end
+cpurelax
+end
+dt = sub monons t0
+put g_comp 5 add gp 1
+if ne got ulong want
+ret neg long 1
+end
+if le dt 0
+ret long 1
+end
+ret dt
+end
+
+fn krn_prep_hw req ulong to uint
+bcod = add get cinfo 36 mul and req 63 65536
+put krn_cfg 7 bcod
+nth = get krn_cfg 1
+bx = get krn_cfg 2
+put krn_cfg 6 div add nth sub bx 1 bx
+cbva = add VA_COMP get cinfo 38
+qva = add VA_COMP get cinfo 37
+krn_fill_cb cbva add VA_COMP get cinfo 41 add VA_COMP get cinfo 42
+krn_fill_qmd qva cbva add VA_COMP bcod
+want = or uint 452984832 uint and req 65535
+krn_fill_pb qva cbva add VA_COMP get cinfo 40 want
+ret want
+end
+
+fn krn_fire_qmd ksh long req ulong to void
+put krn_cfg 0 mapget ksh 24 8
+put krn_cfg 1 mapget ksh 32 8
+put krn_cfg 2 mapget ksh 40 8
+put krn_cfg 3 mapget ksh 48 8
+put krn_cfg 4 mapget ksh 56 8
+put krn_cfg 5 mapget ksh 64 8
+rk = long 0
+if not krn_valid
+rk = mapset ksh 72 8 0
+rk = mapset ksh 80 8 22
+rk = mapset ksh 88 8 0
+cpufence
+rk = mapset ksh 16 8 req
+cpufence
+ret
+end
+want = krn_prep_hw req
+krn_up_code ksh
+krn_up_in ksh
+krn_zero_out
+cpufence
+dt = krn_submit_and_wait req want
+flt = bar_r32 OFF_FAULT
+st = ulong 0
+if lt dt 0
+st = ulong 71
+dt = long 0
+else
+if ne flt 0
+st = ulong 72
+end
+krn_copy_out ksh
+end
+rk = mapset ksh 72 8 ulong dt
+rk = mapset ksh 80 8 st
+rk = mapset ksh 88 8 flt
+cpufence
+rk = mapset ksh 16 8 req
+cpufence
+end
+
+fn krn_selftest to int
+put krn_cfg 0 7808
+put krn_cfg 1 3072
+put krn_cfg 2 64
+put krn_cfg 3 128
+put krn_cfg 4 196608
+put krn_cfg 5 49152
+put krn_cfg 6 48
+if not krn_valid
+ostr mc_stfl
+odec 17
+ostr m_nl
+oflush
+ret 17
+end
+put krn_cfg 0 100
+if krn_valid
+ostr mc_stfl
+odec 18
+ostr m_nl
+oflush
+ret 18
+end
+put krn_cfg 0 7808
+put krn_cfg 2 1024
+if krn_valid
+ostr mc_stfl
+odec 18
+ostr m_nl
+oflush
+ret 18
+end
+put krn_cfg 2 64
+inva = add IOVA_COMP 65536
+outva = add IOVA_COMP 131072
+codva = add IOVA_COMP 4096
+krn_fill_cb IOVA_COMP inva outva
+krn_fill_qmd IOVA_COMP IOVA_COMP codva
+if or ne get krn_cb0 216 64 ne get krn_cb0 230 3072
+ostr mc_stfl
+odec 19
+ostr m_nl
+oflush
+ret 19
+end
+if or ne get qmd1 34 65600 ne get qmd1 35 163841
+ostr mc_stfl
+odec 19
+ostr m_nl
+oflush
+ret 19
+end
+ret 0
+end
+
+fn krn_open_shm to long
+ksh = long 0
+kfd = int fopen p_kshm 0 len p_kshm 578 438
+if ge kfd 0
+ft = ftrunc kfd long SZ_KSHM
+ksh = mapnew kfd 0 SZ_KSHM 3 1
+sc = fclose kfd
+if gt ksh 0
+r0 = mapset ksh 8 8 0
+r1 = mapset ksh 16 8 0
+r2 = mapset ksh 72 8 0
+r3 = mapset ksh 80 8 0
+r4 = mapset ksh 88 8 0
+cpufence
+r5 = mapset ksh 0 8 KRN_MAGIC
+cpufence
+end
+end
+ret ksh
+end
+
 fn step_hold_loop to void
 u = unlink p_stop 0 len p_stop
 note Create and map 4 KiB lock-free shared-memory reflex doorbell mailbox (/tmp/omega_vfio_reflex.shm)
@@ -4043,13 +4448,14 @@ rsh = mapnew shfd 0 4096 3 1
 sc0 = fclose shfd
 if gt rsh 0
 r0 = mapset rsh 8 8 0
-r1 = mapset rsh 16 8 0
-r2 = mapset rsh 56 8 0
+r0 = mapset rsh 16 8 0
+r0 = mapset rsh 56 8 0
 cpufence
-r3 = mapset rsh 0 8 RFX_MAGIC
+r0 = mapset rsh 0 8 RFX_MAGIC
 cpufence
 end
 end
+ksh = krn_open_shm
 ostr mc_hld1
 odec ulong getpid
 ostr mc_hld2
@@ -4066,6 +4472,7 @@ rc = fclose rfd
 end
 oflush
 last_seq = ulong 0
+last_kseq = ulong 0
 hot = ulong 0
 idle_cnt = ulong 0
 while true bound 9223372036854775807
@@ -4075,16 +4482,25 @@ if ne req last_seq
 dt = rfx_fire_doorbell req
 flt = bar_r32 OFF_FAULT
 if lt dt 0
-r4 = mapset rsh 48 8 0
-r5 = mapset rsh 56 8 or flt 1
+r0 = mapset rsh 48 8 0
+r0 = mapset rsh 56 8 or flt 1
 else
-r4 = mapset rsh 48 8 ulong dt
-r5 = mapset rsh 56 8 flt
+r0 = mapset rsh 48 8 ulong dt
+r0 = mapset rsh 56 8 flt
 end
 cpufence
-r6 = mapset rsh 16 8 req
+r0 = mapset rsh 16 8 req
 cpufence
 last_seq = req
+hot = ulong 50000
+continue
+end
+end
+if gt ksh 0
+req = mapget ksh 8 8
+if ne req last_kseq
+krn_fire_qmd ksh req
+last_kseq = req
 hot = ulong 50000
 continue
 end
@@ -4101,7 +4517,7 @@ idle_cnt = ulong 0
 sfd = int fopen p_stop 0 len p_stop 0 0
 if ge sfd 0
 sc = fclose sfd
-u2 = unlink p_stop 0 len p_stop
+u = unlink p_stop 0 len p_stop
 ostr mc_hlds
 oflush
 break
@@ -4111,7 +4527,11 @@ end
 if gt rsh 0
 md = mapdrop rsh
 end
-u3 = unlink p_rshm 0 len p_rshm
+if gt ksh 0
+md = mapdrop ksh
+end
+u = unlink p_rshm 0 len p_rshm
+u = unlink p_kshm 0 len p_kshm
 end
 
 fn main to int
