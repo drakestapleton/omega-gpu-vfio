@@ -19,3 +19,10 @@ mv -f "$ROOT/bin/omega-vfio-compute.tmp" "$ROOT/bin/omega-vfio-compute"
 printf 'BUILT omega-vfio-compute (%s bytes) %s\n' \
 	"$(stat -c %s "$ROOT/bin/omega-vfio-compute")" \
 	"$(sha256sum "$ROOT/bin/omega-vfio-compute" | cut -d' ' -f1)"
+
+"$OMC" < "$ROOT/src/omega_reflex_client.om" > "$ROOT/bin/omega-reflex-client.tmp"
+chmod 755 "$ROOT/bin/omega-reflex-client.tmp"
+mv -f "$ROOT/bin/omega-reflex-client.tmp" "$ROOT/bin/omega-reflex-client"
+printf 'BUILT omega-reflex-client (%s bytes) %s\n' \
+	"$(stat -c %s "$ROOT/bin/omega-reflex-client")" \
+	"$(sha256sum "$ROOT/bin/omega-reflex-client" | cut -d' ' -f1)"

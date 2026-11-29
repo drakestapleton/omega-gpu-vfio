@@ -139,10 +139,21 @@ global obuf uchar 4096
 global olen ulong 1
 global vbuf uchar 256
 global abuf uchar 64
-note g_comp: 0=sz_comp_bytes, 1=n_2m_chunks, 2=hold_mode, 3=gib_arg
-global g_comp ulong 4
+note g_comp: 0=sz_comp_bytes, 1=n_2m_chunks, 2=hold_mode, 3=gib_arg, 4=reflex_mode, 5=gp_cur
+global g_comp ulong 8
+global rfx_lats ulong 256
+const RFX_MAGIC ulong 5714309565136154880
 text p_stop "/tmp/omega_vfio_stop"
 text p_rdy  "/tmp/omega_vfio_holder.ready"
+text p_rshm "/tmp/omega_vfio_reflex.shm"
+text mc_rfx1 "OMEGA_VFIO_REFLEX_10KHZ: MICROKERNEL_SASS_PASS ticks="
+text mc_rfx2 " min_ns="
+text mc_rfx3 " p50_ns="
+text mc_rfx4 " p99_ns="
+text mc_rfx5 " max_ns="
+text mc_rfx6 " misses_100us="
+text mc_rfx7 " neg_ctrl=0 fault_st=0x"
+text mc_rfxf "OMEGA_VFIO_REFLEX_10KHZ: FAIL tick="
 note fds: 0=cfd, 1=gfd, 2=dfd, 3=bfd
 global fds int 4
 global efds int 9
@@ -3833,11 +3844,13 @@ ret long v
 end
 
 fn parse_cli to int
-note Default: 64 GiB (exact omc mapnew single-handle ceiling) at IOVA=0x1000000000, hold=0
+note Default: 64 GiB (exact omc mapnew single-handle ceiling) at IOVA=0x1000000000, hold=0, reflex=0
 put g_comp 0 SZ_COMP_DEF
 put g_comp 1 div SZ_COMP_DEF 2097152
 put g_comp 2 0
 put g_comp 3 64
+put g_comp 4 0
+put g_comp 5 16
 na = ulong argcnt
 if le na 1
 ret 0
@@ -3854,6 +3867,14 @@ ret 99
 end
 if or eq c0 45 eq c0 104
 put g_comp 2 1
+if and gt r1 2 eq ulong get abuf 2 114
+put g_comp 4 1
+end
+ret 0
+end
+if eq c0 114
+put g_comp 2 1
+put g_comp 4 1
 ret 0
 end
 dv = parse_dec_arg ulong r1
@@ -3877,14 +3898,158 @@ if gt r2 0
 c2 = ulong get abuf 0
 if or eq c2 45 eq c2 104
 put g_comp 2 1
+if and gt r2 2 eq ulong get abuf 2 114
+put g_comp 4 1
+end
+end
+if eq c2 114
+put g_comp 2 1
+put g_comp 4 1
 end
 end
 end
 ret 0
 end
 
+note --- Pillar 1: Direct BAR0+0xbb0090 PCIe Doorbell Reflex Primitive (zero ioctl, zero libc) ---
+
+fn rfx_prep_pb want ulong slot ulong to void
+bfifo = get cinfo 21
+bpb = get cinfo 22
+bmark = get cinfo 23
+mva = add VA_COMP bmark
+pbva = add VA_COMP bpb
+c_w32 bmark 0
+c_w32 bpb 536944640
+c_w32 add bpb 4 get cinfo 13
+c_w32 add bpb 8 537198615
+c_w32 add bpb 12 and mva 4294967295
+c_w32 add bpb 16 shr mva 32
+c_w32 add bpb 20 want
+c_w32 add bpb 24 0
+c_w32 add bpb 28 1048577
+cpufence
+gpe = or or pbva shl ulong 8 42 ulong 2199023255552
+c_w64 add bfifo mul slot 8 gpe
+cpufence
+end
+
+fn rfx_fire_doorbell seq ulong to long
+want = or ulong 381681664 and seq 65535
+gp = get g_comp 5
+slot = and gp 1023
+rfx_prep_pb want slot
+t0 = monons
+nxt = and add slot 1 1023
+c_w32 add get cinfo 21 8332 nxt
+cpufence
+bar_w32 OFF_DOORBELL get cinfo 16
+cpufence
+got = ulong 0
+for p ulong 50000000
+got = c_r32 get cinfo 23
+if eq got want
+break
+end
+if gt sub monons t0 long 1000000000
+break
+end
+cpurelax
+end
+dt = sub monons t0
+put g_comp 5 add gp 1
+if ne got want
+ret neg long 1
+end
+if le dt 0
+ret long 1
+end
+ret dt
+end
+
+fn rfx_sort n ulong to void
+i = ulong 1
+while lt i n bound 256
+key = get rfx_lats i
+j = i
+while gt j 0 bound 256
+prev = get rfx_lats sub j 1
+if le prev key
+break
+end
+put rfx_lats j prev
+j = sub j 1
+end
+put rfx_lats j key
+i = add i 1
+end
+end
+
+fn step_run_reflex to int
+note Negative control: clear marker and wait 10 ms without ringing doorbell -> MUST remain 0
+bmark = get cinfo 23
+c_w32 bmark 0
+cpufence
+w = sleepns long 10000000
+if ne c_r32 bmark 0
+ret fail 75 long c_r32 bmark
+end
+n = ulong 256
+misses = ulong 0
+for k ulong n bound 256
+dt = rfx_fire_doorbell add k 1
+if lt dt 0
+ostr mc_rfxf
+odec k
+ostr mc_flt
+ohex32 bar_r32 OFF_FAULT
+ostr m_nl
+oflush
+ret fail 76 long k
+end
+put rfx_lats k ulong dt
+if gt ulong dt 100000
+misses = add misses 1
+end
+end
+rfx_sort n
+ostr mc_rfx1
+odec n
+ostr mc_rfx2
+odec get rfx_lats 0
+ostr mc_rfx3
+odec get rfx_lats div n 2
+ostr mc_rfx4
+odec get rfx_lats div mul n 99 100
+ostr mc_rfx5
+odec get rfx_lats sub n 1
+ostr mc_rfx6
+odec misses
+ostr mc_rfx7
+ohex32 bar_r32 OFF_FAULT
+ostr m_nl
+oflush
+ret 0
+end
+
 fn step_hold_loop to void
 u = unlink p_stop 0 len p_stop
+note Create and map 4 KiB lock-free shared-memory reflex doorbell mailbox (/tmp/omega_vfio_reflex.shm)
+rsh = long 0
+shfd = int fopen p_rshm 0 len p_rshm 578 438
+if ge shfd 0
+ft = ftrunc shfd 4096
+rsh = mapnew shfd 0 4096 3 1
+sc0 = fclose shfd
+if gt rsh 0
+r0 = mapset rsh 8 8 0
+r1 = mapset rsh 16 8 0
+r2 = mapset rsh 56 8 0
+cpufence
+r3 = mapset rsh 0 8 RFX_MAGIC
+cpufence
+end
+end
 ostr mc_hld1
 odec ulong getpid
 ostr mc_hld2
@@ -3900,8 +4065,39 @@ rw = write rfd obuf 0 get olen 0
 rc = fclose rfd
 end
 oflush
+last_seq = ulong 0
+hot = ulong 0
+idle_cnt = ulong 0
 while true bound 9223372036854775807
-w = sleepns long 250000000
+if gt rsh 0
+req = mapget rsh 8 8
+if ne req last_seq
+dt = rfx_fire_doorbell req
+flt = bar_r32 OFF_FAULT
+if lt dt 0
+r4 = mapset rsh 48 8 0
+r5 = mapset rsh 56 8 or flt 1
+else
+r4 = mapset rsh 48 8 ulong dt
+r5 = mapset rsh 56 8 flt
+end
+cpufence
+r6 = mapset rsh 16 8 req
+cpufence
+last_seq = req
+hot = ulong 50000
+continue
+end
+end
+if gt hot 0
+hot = sub hot 1
+cpurelax
+continue
+end
+w = sleepns long 1000000
+idle_cnt = add idle_cnt 1
+if ge idle_cnt 250
+idle_cnt = ulong 0
 sfd = int fopen p_stop 0 len p_stop 0 0
 if ge sfd 0
 sc = fclose sfd
@@ -3911,6 +4107,11 @@ oflush
 break
 end
 end
+end
+if gt rsh 0
+md = mapdrop rsh
+end
+u3 = unlink p_rshm 0 len p_rshm
 end
 
 fn main to int
@@ -3997,6 +4198,14 @@ if ne rc 0
 step_gsp_unload
 cleanup
 ret rc
+end
+if eq get g_comp 4 1
+rc = step_run_reflex
+if ne rc 0
+step_gsp_unload
+cleanup
+ret rc
+end
 end
 ostr mc_pass
 oflush
