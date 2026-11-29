@@ -1,0 +1,60 @@
+OMEGA_GPU_VFIO_COMPUTE: start (ZERO nvidia.ko, ZERO .ko, ZERO C)
+  vfio_ok dfd=5 msix_9_ok=1 bar0=64MiB
+  dma_map_comp_ok iova=0x0000001000000000 bytes=68719476736 elapsed_ns=9498721951
+  sysmem_flush_ok hi=0x00000000 lo=0xc0000000
+  bundle_ok fwimage=74969088 sig=4096 bl=212992 fmc=212296
+  arena_ok used=76500992 reg_bytes=1383
+  sec2_cot_ok cmd=0x00000014 err=0x00000000 polls=8
+  statq_linked polls=343
+  rx_rpc fn=4124 res=0x00000000 len=33
+  rx_rpc fn=4124 res=0x00000000 len=33
+  rx_rpc fn=4108 res=0x00000000 len=56
+  rx_rpc fn=4108 res=0x00000000 len=64
+  rx_rpc fn=4124 res=0x00000000 len=33
+  rx_rpc fn=4124 res=0x00000000 len=33
+  rx_rpc fn=4124 res=0x00000000 len=33
+  rx_rpc fn=4124 res=0x00000000 len=33
+  rx_rpc fn=4124 res=0x00000000 len=33
+  rx_rpc fn=4124 res=0x00000000 len=33
+  rx_rpc fn=4124 res=0x00000000 len=33
+  rx_rpc fn=4124 res=0x00000000 len=33
+  rx_rpc fn=4124 res=0x00000000 len=33
+  rx_rpc fn=4124 res=0x00000000 len=33
+  rx_rpc fn=4124 res=0x00000000 len=33
+  rx_rpc fn=4124 res=0x00000000 len=33
+  rx_rpc fn=4124 res=0x00000000 len=33
+  rx_rpc fn=4124 res=0x00000000 len=33
+  rx_rpc fn=4097 res=0x00000000 len=32
+  rx_rpc fn=1 res=0x00000000 len=824
+  rx_rpc fn=65 res=0x00000000 len=1824
+  rx_rpc fn=76 res=0x00000000 len=3784
+  rx_rpc fn=76 res=0x00000000 len=1736
+  rx_rpc fn=76 res=0x00000000 len=3284
+  rx_rpc fn=76 res=0x00000000 len=80
+  rx_rpc fn=76 res=0x00000000 len=76
+  rx_rpc fn=76 res=0x00000000 len=876
+  stage_c_facts_ok runlist=0 nchan=2048 compute=0x0000cec0 gpfifo=0x0000ca6f main_ctx=1409024
+  gmmu_5lvl_ok root_iova=0x0000001000000000 pd0s=128 bytes=68719476736 elapsed_ns=532047111
+  rx_rpc fn=103 res=0x00000000 len=184
+  rx_rpc fn=103 res=0x00000000 len=120
+  rx_rpc fn=103 res=0x00000000 len=68
+  rx_rpc fn=103 res=0x00000000 len=120
+  rx_rpc fn=76 res=0x00000000 len=256
+  rx_rpc fn=103 res=0x00000000 len=84
+  rx_rpc fn=76 res=0x00000000 len=160
+  rx_rpc fn=103 res=0x00000000 len=76
+  rx_rpc fn=103 res=0x00000000 len=432
+  rx_rpc fn=76 res=0x00000000 len=632
+  rx_rpc fn=76 res=0x00000000 len=632
+  rx_rpc fn=76 res=0x00000000 len=632
+  rx_rpc fn=103 res=0x00000000 len=64
+  rx_rpc fn=76 res=0x00000000 len=75
+  channel_0xcec0_ok chid=0 token=0x40000000 fault_st=0x00000000
+OMEGA_VFIO_RUNG2B_M16: PASS marker=0x16c0ffee neg_ctrl=0 fault_st=0
+OMEGA_VFIO_RUNG3_OMMA_SP_168128: PASS ctas=48 warps=384 iters=0 elapsed_ns=8403 tflops_x100=0 d0=0x00000000 fault_st=0x00000006
+OMEGA_VFIO_RUNG3_OMMA_SP_168128: PASS ctas=48 warps=384 iters=1 elapsed_ns=24504 tflops_x100=53844839 d0=0x42f00000 fault_st=0x00000006
+OMEGA_VFIO_RUNG3_OMMA_SP_168128: PASS ctas=48 warps=384 iters=2 elapsed_ns=26443237 tflops_x100=99792 d0=0x4a2000a0 fault_st=0x00000006
+OMEGA_VFIO_RUNG3_OMMA_SP_168128: PASS ctas=48 warps=384 iters=2 elapsed_ns=26647719 tflops_x100=99026 d0=0x4a2000a0 fault_st=0x00000006
+OMEGA_VFIO_MULTIGIB_HIGH_PROBE: PASS hi_va=0x0000001ffffff000 d0=0x4a2000a0 d1=0xffffffff fault_st=0x00000000
+OMEGA_GPU_VFIO_COMPUTE: ALL_PASS
+OMEGA_VFIO_HOLDER_READY pid=163374 iova=0x0000001000000000 gib=64 bytes=68719476736 stop_file=/tmp/omega_vfio_stop

@@ -1,0 +1,4009 @@
+om2
+note SPDX-License-Identifier: Apache-2.0
+note vfio_gsp_boot.om -- Rung 2A: 100% Pure Seeded Omega (OM-2) Userspace VFIO GB20B GSP-RM Boot
+note ZERO C, ZERO gcc, ZERO custom .ko, ZERO nvidia.ko. Compiled exclusively by pinned omc.
+note Implements all 580.173.02 SM121/GB20B pre-boot invariants:
+note   1) 9 MSI-X vectors via eventfd + VFIO_DEVICE_SET_IRQS (15214)
+note   2) NV_PFB_FBHUB0_PCIE_FLUSH_SYSMEM_ADDR_{HI,LO} (0x8a1d5c/58) via SMMUv3-mapped page
+note   3) GB20B Profile 2 Arena (GspFwWprMeta, LibosArgs, RMARGS, 4-level .fwimage radix, CrashCat)
+note   4) Pre-queued GspSystemInfo (RPC 72) + 37-key SET_REGISTRY (RPC 73)
+note   5) SEC2 COTv2 (ver=2, 868 B, MCTP 0xc0000000, MSGQ TAIL-before-HEAD ack)
+note   6) statq link -> GSP_INIT_DONE (4097) -> SET_GUEST_SYSTEM_INFO (1) -> GET_GSP_STATIC_INFO (65)
+
+text p_vfio "/dev/vfio/vfio"
+text p_grp  "/dev/vfio/20"
+text p_bdf  "000f:01:00.0"
+text p_bnd  "/aienos/spark-bundle.img"
+text s_fwimg ".fwimage"
+text s_fwsig ".fwsignature_gb20y"
+text s_lognm "LOGINIT|LOGINTR|LOGRM|LOGMNOC|LOGDBG|LOGROOT|LOGKRNL|RMARGS|"
+text s_drv_v "580.173.02"
+text s_drv_b "r580_00-0"
+text s_os_t  "Linux"
+text hexdig "0123456789abcdef"
+
+text m_hdr  "OMEGA_GPU_VFIO_RUNG2A: start\n"
+text m_vfio "  vfio_ok dfd="
+text m_msix " msix_9_ok=1 bar0=64MiB\n"
+text m_flsh "  sysmem_flush_ok hi="
+text m_fl2  " lo="
+text m_bnd  "  bundle_ok fwimage="
+text m_bnd2 " sig="
+text m_bnd3 " bl="
+text m_bnd4 " fmc="
+text m_arn  "  arena_ok used="
+text m_arn2 " reg_bytes="
+text m_sec  "  sec2_cot_ok cmd="
+text m_sec2 " err="
+text m_sec3 " polls="
+text m_lnk  "  statq_linked polls="
+text m_msg  "  rx_rpc fn="
+text m_res  " res="
+text m_len  " len="
+text m_pass "OMEGA_GPU_VFIO_RUNG2A: PASS chip=GB20B sec2_cot_err=0 gsp_init_done=0 guest_info=0 static_info=0\n"
+text m_fail "OMEGA_GPU_VFIO_RUNG2A: FAIL step="
+text m_rc   " rc="
+text m_diag "  DIAG boot0="
+text m_d2   " boot42="
+text m_d3   " mb0="
+text m_d4   " cpuctl="
+text m_d5   " wfl0="
+text m_d6   " fault="
+text m_nl   "\n"
+text mc_dmac "  dma_map_comp_ok iova="
+text mc_dmab " bytes="
+text mc_dmans " elapsed_ns="
+text mc_gpd0 " pd0s="
+text mc_hiok "OMEGA_VFIO_MULTIGIB_HIGH_PROBE: PASS hi_va="
+text mc_hifl "OMEGA_VFIO_MULTIGIB_HIGH_PROBE: FAIL hi_va="
+text mc_hid0 " d0="
+text mc_hid1 " d1="
+text mc_hld1 "OMEGA_VFIO_HOLDER_READY pid="
+text mc_hld2 " iova="
+text mc_hld3 " gib="
+text mc_hld4 " bytes="
+text mc_hld5 " stop_file=/tmp/omega_vfio_stop\n"
+text mc_hlds "OMEGA_VFIO_HOLDER_STOPPING: unloading GSP and releasing VFIO\n"
+text mc_stpk "OMEGA_VFIO_MULTIGIB_SELFTEST: PASS iova=0x0000001000000000 hi_va=0x0000001ffffff000 pd0s=128 neg_ctrls=3/3\n"
+text mc_stfl "OMEGA_VFIO_MULTIGIB_SELFTEST: FAIL step="
+text mc_badg "OMEGA_VFIO_CLI: FAIL invalid GiB arg (expected 0..64, selftest, or --hold)\n"
+
+note 37 Window-0 proven GB20B SET_REGISTRY DWORD keys
+text rk00 "GrdmaPciTopoCheckOverride"
+text rk01 "CreateImexChannel0"
+text rk02 "ImexChannelCount"
+text rk03 "DmaRemapPeerMmio"
+text rk04 "OpenRmEnableUnsupportedGpus"
+text rk05 "EnableDbgBreakpoint"
+text rk06 "RmNvlinkBandwidthLinkCount"
+text rk07 "EnableGpuFirmwareLogs"
+text rk08 "EnableGpuFirmware"
+text rk09 "EnableResizableBar"
+text rk10 "EnablePCIERelaxedOrderingMode"
+text rk11 "RegisterPCIDriver"
+text rk12 "DynamicPowerManagementVideoMemoryThreshold"
+text rk13 "DynamicPowerManagement"
+text rk14 "S0ixPowerManagementVideoMemoryThreshold"
+text rk15 "EnableS0ixPowerManagement"
+text rk16 "PreserveVideoMemoryAllocations"
+text rk17 "RmProfilingAdminOnly"
+text rk18 "NvLinkDisable"
+text rk19 "EnableUserNUMAManagement"
+text rk20 "EnableStreamMemOPs"
+text rk21 "IgnoreMMIOCheck"
+text rk22 "VMallocHeapMaxSize"
+text rk23 "KMallocHeapMaxSize"
+text rk24 "MemoryPoolSize"
+text rk25 "EnablePCIeGen3"
+text rk26 "EnableMSI"
+text rk27 "UsePageAttributeTable"
+text rk28 "InitializeSystemMemoryAllocations"
+text rk29 "DeviceFileMode"
+text rk30 "DeviceFileGID"
+text rk31 "DeviceFileUID"
+text rk32 "ModifyDeviceFiles"
+text rk33 "RmLogonRC"
+text rk34 "ResmanDebugLevel"
+text rk35 "RMForcePcieConfigSave"
+text rk36 "RMSecBusResetEnable"
+
+const IOVA_FLUSH  ulong 0xc0000000
+const IOVA_NOTIFY ulong 0xc0010000
+const IOVA_ARENA  ulong 0xc1000000
+const IOVA_HEAP   ulong 0xd0000000
+const SZ_ARENA    ulong 83886080
+const SZ_HEAP     ulong 139460608
+const IOVA_COMP   ulong 0x1000000000
+const SZ_COMP_DEF ulong 68719476736
+const SZ_COMP_MAX ulong 68719476736
+const SZ_COMP_64M ulong 67108864
+
+const OFF_SCR5E0  ulong 0x000005e0
+const OFF_GSPMB0  ulong 0x00110040
+const OFF_GSPWFL0 ulong 0x00110094
+const OFF_GSPQH0  ulong 0x00110c00
+const OFF_GSPCTL  ulong 0x00111388
+const OFF_SECEMC  ulong 0x00840ac0
+const OFF_SECEMD  ulong 0x00840ac4
+const OFF_SECQH0  ulong 0x00840c00
+const OFF_SECQT0  ulong 0x00840c04
+const OFF_SECMH0  ulong 0x00840c80
+const OFF_SECMT0  ulong 0x00840c84
+const OFF_FLSHLO  ulong 0x008a1d58
+const OFF_FLSHHI  ulong 0x008a1d5c
+const OFF_FAULT   ulong 0x00b83094
+
+const WPR_MAGIC   ulong 0xdc3aae21371a60b3
+
+global obuf uchar 4096
+global olen ulong 1
+global vbuf uchar 256
+global abuf uchar 64
+note g_comp: 0=sz_comp_bytes, 1=n_2m_chunks, 2=hold_mode, 3=gib_arg
+global g_comp ulong 4
+text p_stop "/tmp/omega_vfio_stop"
+text p_rdy  "/tmp/omega_vfio_holder.ready"
+note fds: 0=cfd, 1=gfd, 2=dfd, 3=bfd
+global fds int 4
+global efds int 9
+note mh: 0=bar0, 1=flush, 2=notify, 3=arena, 4=heap
+global mh long 8
+note bnd: kind 1..6 file off & size; 10=fwimg_off, 11=fwimg_sz, 12=fwsig_off, 13=fwsig_sz
+global boff ulong 16
+global bsz  ulong 16
+note arena slot offsets & sizes (0..17)
+global aoff ulong 18
+global asz  ulong 18
+global aused ulong 1
+global alvl ulong 4
+global anp  ulong 4
+note queue tracking: 0=cmd_off, 1=stat_off, 2=tx_elem, 3=rx_elem, 4=rpc_seq, 5=rx_rdptr, 6=cmd_wrptr
+global qst ulong 8
+global cbuf uchar 65536
+global toc uchar 4096
+global shbuf uchar 4096
+global cot uchar 1024
+global srep uchar 1024
+global pay uchar 8192
+global sibuf uchar 936
+global regbuf uchar 4096
+global rxmsg uchar 65536
+
+fn oput c uchar to void
+n = get olen 0
+if lt n 4096
+put obuf n c
+put olen 0 add n 1
+end
+end
+
+fn ostr s view uchar * to void
+for i ulong len s
+oput get s i
+end
+end
+
+fn odec v ulong to void
+d = new uchar 24 0
+n = ulong 0
+x = v
+put d n uchar add rem x 10 48
+n = add n 1
+x = div x 10
+while gt x 0 bound 24
+put d n uchar add rem x 10 48
+n = add n 1
+x = div x 10
+end
+while gt n 0 bound 24
+n = sub n 1
+oput get d n
+end
+end
+
+fn osdec v long to void
+if lt v 0
+oput 45
+odec ulong sub 0 v
+else
+odec ulong v
+end
+end
+
+fn ohex32 v ulong to void
+oput 48
+oput 120
+for i ulong 8
+sh = mul sub 7 i 4
+oput get hexdig and shr v sh 15
+end
+end
+
+fn ohex64 v ulong to void
+oput 48
+oput 120
+for i ulong 16
+sh = mul sub 15 i 4
+oput get hexdig and shr v sh 15
+end
+end
+
+fn oflush to void
+n = get olen 0
+if gt n 0
+r = write 1 obuf 0 n
+put olen 0 0
+end
+end
+
+fn vwr32 off ulong v ulong to void
+for i ulong 4
+put vbuf add off i uchar and shr v mul i 8 255
+end
+end
+
+fn vwr64 off ulong v ulong to void
+for i ulong 8
+put vbuf add off i uchar and shr v mul i 8 255
+end
+end
+
+fn vrd32 off ulong to ulong
+v = ulong 0
+for i ulong 4
+v = or v shl ulong get vbuf add off i mul i 8
+end
+ret v
+end
+
+fn vzspan off ulong n ulong to void
+for i ulong n
+put vbuf add off i 0
+end
+end
+
+fn gb_byte sel ulong off ulong to ulong
+if eq sel 0
+ret ulong get toc off
+end
+if eq sel 1
+ret ulong get cbuf off
+end
+if eq sel 2
+ret ulong get shbuf off
+end
+if eq sel 3
+ret ulong get cot off
+end
+if eq sel 4
+ret ulong get srep off
+end
+if eq sel 5
+ret ulong get pay off
+end
+ret ulong get rxmsg off
+end
+
+fn brd32 sel ulong off ulong to ulong
+v = ulong 0
+for i ulong 4
+v = or v shl gb_byte sel add off i mul i 8
+end
+ret v
+end
+
+fn brd64 sel ulong off ulong to ulong
+v = ulong 0
+for i ulong 8
+v = or v shl gb_byte sel add off i mul i 8
+end
+ret v
+end
+
+fn brd16 sel ulong off ulong to ulong
+ret or gb_byte sel off shl gb_byte sel add off 1 8
+end
+
+fn bar_r32 off ulong to ulong
+ret mapget get mh 0 off 4
+end
+
+fn bar_w32 off ulong v ulong to void
+r = mapset get mh 0 off 4 v
+end
+
+fn arn_w8 off ulong v ulong to void
+al = and off not ulong 3
+sh = mul and off 3 8
+cur = mapget get mh 3 al 4
+msk = not shl ulong 255 sh
+nv = or and cur msk shl and v 255 sh
+r = mapset get mh 3 al 4 nv
+end
+
+fn arn_w32 off ulong v ulong to void
+r = mapset get mh 3 off 4 v
+end
+
+fn arn_w64 off ulong v ulong to void
+r = mapset get mh 3 off 8 v
+end
+
+fn arn_r32 off ulong to ulong
+ret mapget get mh 3 off 4
+end
+
+fn arn_r8 off ulong to ulong
+al = and off not ulong 3
+sh = mul and off 3 8
+ret and shr mapget get mh 3 al 4 sh 255
+end
+
+fn dump_diag to void
+if gt get mh 0 0
+ostr m_diag
+ohex32 bar_r32 0
+ostr m_d2
+ohex32 bar_r32 0xa00
+ostr m_d3
+ohex32 bar_r32 OFF_GSPMB0
+ostr m_d4
+ohex32 bar_r32 OFF_GSPCTL
+ostr m_d5
+ohex32 bar_r32 OFF_GSPWFL0
+ostr m_d6
+ohex32 bar_r32 OFF_FAULT
+ostr m_nl
+oflush
+end
+end
+
+fn fail step ulong rc long to int
+ostr m_fail
+odec step
+ostr m_rc
+osdec rc
+ostr m_nl
+oflush
+dump_diag
+ret int step
+end
+
+fn dma_map cfd int h long iova ulong to long
+vzspan 0 32
+vwr32 4 3
+vwr64 8 ulong h
+vwr64 16 iova
+ret vfioctl cfd uint 15217 vbuf 0 32
+end
+
+fn dma_unmap cfd int iova ulong sz ulong to long
+vzspan 0 24
+vwr32 4 0
+vwr64 8 iova
+vwr64 16 sz
+ret vfioctl cfd uint 15218 vbuf 0 24
+end
+
+fn cleanup to void
+dfd = get fds 2
+cfd = get fds 0
+if ge dfd 0
+vzspan 0 20
+vwr32 0 20
+vwr32 4 33
+vwr32 8 2
+vwr32 12 0
+vwr32 16 0
+r = vfioirq dfd uint 15214 vbuf 0 20
+end
+for i ulong 9
+if ge get efds i 0
+c = fclose get efds i
+put efds i neg int 1
+end
+end
+if ge cfd 0
+if gt get mh 5 0
+r = dma_unmap cfd IOVA_COMP get g_comp 0
+end
+if gt get mh 4 0
+r = dma_unmap cfd IOVA_HEAP SZ_HEAP
+end
+if gt get mh 3 0
+r = dma_unmap cfd IOVA_ARENA SZ_ARENA
+end
+if gt get mh 2 0
+r = dma_unmap cfd IOVA_NOTIFY 4096
+end
+if gt get mh 1 0
+r = dma_unmap cfd IOVA_FLUSH 4096
+end
+end
+for k ulong 6
+if gt get mh k 0
+d = mapdrop get mh k
+put mh k 0
+end
+end
+for j ulong 4
+if ge get fds j 0
+c = fclose get fds j
+put fds j neg int 1
+end
+end
+end
+
+fn step_vfio_open to int
+cfd = int fopen p_vfio 0 len p_vfio 2 0
+if lt cfd 0
+ret fail 1 long cfd
+end
+put fds 0 cfd
+if ne vfioctl cfd uint 15204 vbuf 0 0 0
+ret fail 2 neg long 1
+end
+gfd = int fopen p_grp 0 len p_grp 2 0
+if lt gfd 0
+ret fail 3 long gfd
+end
+put fds 1 gfd
+vzspan 0 8
+vwr32 0 ulong cfd
+r = vfioctl gfd uint 15208 vbuf 0 4
+if lt r 0
+ret fail 4 r
+end
+vzspan 0 8
+vwr32 0 3
+r = vfioctl cfd uint 15206 vbuf 0 4
+if lt r 0
+ret fail 5 r
+end
+dfd = int vfioctl gfd uint 15210 p_bdf 0 len p_bdf
+if lt dfd 0
+ret fail 6 long dfd
+end
+put fds 2 dfd
+vzspan 64 32
+vwr32 72 0
+r = vfioctl dfd uint 15212 vbuf 64 32
+if lt r 0
+ret fail 7 r
+end
+bar = vfiomapw dfd vbuf 64 32
+if le bar 0
+ret fail 8 bar
+end
+put mh 0 bar
+if or ne bar_r32 0 0x1bb000a1 ne bar_r32 0xa00 0x1bba1000
+ret fail 9 long bar_r32 0
+end
+if ne bar_r32 OFF_SCR5E0 0xff
+ret fail 10 long bar_r32 OFF_SCR5E0
+end
+note Enable PCI Bus Master + Memory Space in VFIO config region (index=7, offset=4)
+vzspan 64 32
+vwr32 72 7
+r = vfioctl dfd uint 15212 vbuf 64 32
+if lt r 0
+ret fail 10 r
+end
+coff = or vrd32 88 shl vrd32 92 32
+r = pread dfd vbuf 128 2 long add coff 4
+if ne r 2
+ret fail 10 r
+end
+pcmd = or or ulong get vbuf 128 shl ulong get vbuf 129 8 6
+put vbuf 128 uchar and pcmd 255
+put vbuf 129 uchar and shr pcmd 8 255
+r = pwrite dfd vbuf 128 2 long add coff 4
+if ne r 2
+ret fail 10 r
+end
+note Enable 9 MSI-X vectors via eventfd + VFIO_DEVICE_SET_IRQS (flags=36, index=2, count=9)
+vzspan 0 64
+vwr32 0 56
+vwr32 4 36
+vwr32 8 2
+vwr32 12 0
+vwr32 16 9
+for i ulong 9
+ef = int eventfd uint 0
+if lt ef 0
+ret fail 11 long ef
+end
+put efds i ef
+vwr32 add 20 mul i 4 ulong ef
+end
+r = vfioirq dfd uint 15214 vbuf 0 56
+if lt r 0
+ret fail 12 r
+end
+ostr m_vfio
+osdec long dfd
+ostr m_msix
+oflush
+ret 0
+end
+
+fn step_dma_and_flush to int
+cfd = get fds 0
+h1 = mapnew neg int 1 0 4096 3 34
+if le h1 0
+ret fail 13 h1
+end
+put mh 1 h1
+r = dma_map cfd h1 IOVA_FLUSH
+if ne r 0
+ret fail 14 r
+end
+h2 = mapnew neg int 1 0 4096 3 34
+if le h2 0
+ret fail 15 h2
+end
+put mh 2 h2
+r = dma_map cfd h2 IOVA_NOTIFY
+if ne r 0
+ret fail 16 r
+end
+h3 = mapnew neg int 1 0 SZ_ARENA 3 34
+if le h3 0
+ret fail 17 h3
+end
+put mh 3 h3
+r = dma_map cfd h3 IOVA_ARENA
+if ne r 0
+ret fail 18 r
+end
+h4 = mapnew neg int 1 0 SZ_HEAP 3 34
+if le h4 0
+ret fail 19 h4
+end
+put mh 4 h4
+r = dma_map cfd h4 IOVA_HEAP
+if ne r 0
+ret fail 20 r
+end
+t_d0 = monons
+sz_c = get g_comp 0
+h5 = mapnew neg int 1 0 sz_c 3 34
+if le h5 0
+ret fail 20 h5
+end
+put mh 5 h5
+r = dma_map cfd h5 IOVA_COMP
+if ne r 0
+ret fail 20 r
+end
+dt_d = ulong sub monons t_d0
+ostr mc_dmac
+ohex64 IOVA_COMP
+ostr mc_dmab
+odec sz_c
+ostr mc_dmans
+odec dt_d
+ostr m_nl
+oflush
+note Program NV_PFB_FBHUB0_PCIE_FLUSH_SYSMEM_ADDR_HI/LO (0x8a1d5c / 0x8a1d58)
+bar_w32 OFF_FLSHHI and shr IOVA_FLUSH 32 0x000fffff
+bar_w32 OFF_FLSHLO and IOVA_FLUSH 0xffffff00
+cpufence
+ostr m_flsh
+ohex32 bar_r32 OFF_FLSHHI
+ostr m_fl2
+ohex32 bar_r32 OFF_FLSHLO
+ostr m_nl
+oflush
+ret 0
+end
+
+fn str_eq_at off ulong pat view uchar * to bool
+pl = len pat
+for i ulong pl
+if ne get shbuf add off i get pat i
+ret false
+end
+end
+ret eq get shbuf add off pl 0
+end
+
+fn parse_gsp_elf to int
+bfd = get fds 3
+gbase = get boff 1
+r = pread bfd cbuf 0 64 long gbase
+if ne r 64
+ret fail 25 r
+end
+shoff = brd64 1 40
+shnum = brd16 1 60
+shstr = brd16 1 62
+if or ne brd16 1 58 64 or eq shnum 0 gt shnum 64
+ret fail 26 long shnum
+end
+r = pread bfd cbuf 0 mul shnum 64 long add gbase shoff
+if ne r long mul shnum 64
+ret fail 27 r
+end
+stroff = brd64 1 add mul shstr 64 24
+strsz = brd64 1 add mul shstr 64 32
+if or eq strsz 0 gt strsz 4096
+ret fail 28 long strsz
+end
+r = pread bfd shbuf 0 strsz long add gbase stroff
+if ne r long strsz
+ret fail 29 r
+end
+for s ulong shnum bound 64
+so = mul s 64
+noff = brd32 1 so
+if lt noff strsz
+if str_eq_at noff s_fwimg
+put boff 10 add gbase brd64 1 add so 24
+put bsz 10 brd64 1 add so 32
+end
+if str_eq_at noff s_fwsig
+put boff 12 add gbase brd64 1 add so 24
+put bsz 12 brd64 1 add so 32
+end
+end
+end
+ret 0
+end
+
+fn step_parse_bundle to int
+bfd = int fopen p_bnd 0 len p_bnd 0 0
+if lt bfd 0
+ret fail 21 long bfd
+end
+put fds 3 bfd
+r = pread bfd toc 0 4096 0
+if ne r 4096
+ret fail 22 r
+end
+cnt = brd32 0 16
+if or lt cnt 6 gt cnt 8
+ret fail 23 long cnt
+end
+for i ulong cnt bound 8
+eo = add 32 mul i 64
+k = brd32 0 eo
+if and ge k 1 le k 6
+put boff k brd64 0 add eo 8
+put bsz k brd64 0 add eo 16
+end
+end
+if or ne get bsz 2 212992 ne get bsz 3 212296
+ret fail 24 long get bsz 2
+end
+rc = parse_gsp_elf
+if ne rc 0
+ret rc
+end
+if or eq get bsz 10 0 ne get bsz 12 4096
+ret fail 30 long get bsz 10
+end
+ostr m_bnd
+odec get bsz 10
+ostr m_bnd2
+odec get bsz 12
+ostr m_bnd3
+odec get bsz 2
+ostr m_bnd4
+odec get bsz 3
+ostr m_nl
+oflush
+ret 0
+end
+
+fn atake k ulong n ulong to bool
+sz = and add n 4095 not ulong 4095
+u = get aused 0
+if gt add u sz SZ_ARENA
+ret false
+end
+put aoff k u
+put asz k n
+put aused 0 add u sz
+ret true
+end
+
+fn aiova k ulong to ulong
+ret add IOVA_ARENA get aoff k
+end
+
+fn stream_file_to_arena foff ulong aoff_dst ulong n ulong to bool
+bfd = get fds 3
+done = ulong 0
+while lt done n bound 2048
+chunk = sub n done
+if gt chunk 65536
+chunk = ulong 65536
+end
+r = pread bfd cbuf 0 chunk long add foff done
+if ne r long chunk
+ret false
+end
+pos = ulong 0
+while lt pos chunk bound 8192
+if and eq and pos 7 0 ge sub chunk pos 8
+arn_w64 add add aoff_dst done pos brd64 1 pos
+pos = add pos 8
+else
+arn_w8 add add aoff_dst done pos ulong get cbuf pos
+pos = add pos 1
+end
+end
+done = add done chunk
+end
+ret true
+end
+
+fn si_w8 o ulong v ulong to void
+put sibuf o uchar and v 255
+end
+
+fn si_w32 o ulong v ulong to void
+for i ulong 4
+put sibuf add o i uchar and shr v mul i 8 255
+end
+end
+
+fn si_w64 o ulong v ulong to void
+for i ulong 8
+put sibuf add o i uchar and shr v mul i 8 255
+end
+end
+
+fn build_sysinfo to void
+for i ulong 936
+put sibuf i 0
+end
+si_w64 0 0x24000000
+si_w64 16 0x24700000
+si_w64 32 0x0f00000100
+si_w64 48 IOVA_NOTIFY
+si_w64 56 7
+si_w64 72 0x1000000000000
+si_w32 80 0x92000
+si_w32 84 0x1000
+si_w32 88 0x2e1210de
+si_w32 92 0x10de
+si_w32 96 0xa1
+si_w8 104 3
+si_w64 112 0x1088020c1
+si_w32 120 0x106d
+si_w8 125 1
+si_w8 126 1
+si_w8 137 1
+si_w32 138 0x10de22d1
+si_w32 148 0x10de22d1
+si_w64 848 0x18eb87164ea41790
+si_w8 160 1
+si_w32 164 0xffff
+si_w32 168 64
+si_w32 236 0x59
+si_w32 828 0x59
+si_w32 836 4
+si_w8 897 1
+si_w32 900 0x457901
+si_w8 908 1
+si_w64 920 4096
+si_w8 931 1
+end
+
+fn reg_w32 o ulong v ulong to void
+for i ulong 4
+put regbuf add o i uchar and shr v mul i 8 255
+end
+end
+
+fn reg_add idx ulong pos ulong key view uchar * val ulong to ulong
+eo = add ulong 8 mul idx 16
+reg_w32 eo pos
+put regbuf add eo 4 1
+reg_w32 add eo 8 val
+reg_w32 add eo 12 0
+kl = len key
+for i ulong kl
+put regbuf add pos i get key i
+end
+put regbuf add pos kl 0
+ret add add pos kl 1
+end
+
+fn build_registry_37 to ulong
+for i ulong 4096
+put regbuf i 0
+end
+reg_w32 4 37
+p = ulong 600
+p = reg_add 0 p rk00 0
+p = reg_add 1 p rk01 0
+p = reg_add 2 p rk02 2048
+p = reg_add 3 p rk03 1
+p = reg_add 4 p rk04 1
+p = reg_add 5 p rk05 0
+p = reg_add 6 p rk06 0
+p = reg_add 7 p rk07 2
+p = reg_add 8 p rk08 18
+p = reg_add 9 p rk09 0
+p = reg_add 10 p rk10 0
+p = reg_add 11 p rk11 1
+p = reg_add 12 p rk12 200
+p = reg_add 13 p rk13 3
+p = reg_add 14 p rk14 256
+p = reg_add 15 p rk15 0
+p = reg_add 16 p rk16 1
+p = reg_add 17 p rk17 0
+p = reg_add 18 p rk18 0
+p = reg_add 19 p rk19 1
+p = reg_add 20 p rk20 0
+p = reg_add 21 p rk21 0
+p = reg_add 22 p rk22 0
+p = reg_add 23 p rk23 0
+p = reg_add 24 p rk24 0
+p = reg_add 25 p rk25 0
+p = reg_add 26 p rk26 1
+p = reg_add 27 p rk27 0xffffffff
+p = reg_add 28 p rk28 1
+p = reg_add 29 p rk29 438
+p = reg_add 30 p rk30 0
+p = reg_add 31 p rk31 0
+p = reg_add 32 p rk32 1
+p = reg_add 33 p rk33 1
+p = reg_add 34 p rk34 0xffffffff
+p = reg_add 35 p rk35 1
+p = reg_add 36 p rk36 1
+reg_w32 0 p
+ret p
+end
+
+fn cmdq_init to void
+co = get qst 0
+arn_w32 add co 4 262144
+arn_w32 add co 8 4096
+arn_w32 add co 12 63
+arn_w32 add co 20 1
+arn_w32 add co 24 32
+arn_w32 add co 28 4096
+put qst 2 0
+put qst 3 0
+put qst 4 0
+put qst 5 0
+put qst 6 0
+end
+
+fn pay_w32 o ulong v ulong to void
+for i ulong 4
+put pay add o i uchar and shr v mul i 8 255
+end
+end
+
+fn cmdq_push_ring elems ulong ring_db bool to void
+co = get qst 0
+wr = get qst 6
+for e ulong elems bound 8
+slot = rem add wr e 63
+dst = add co add 4096 mul slot 4096
+src = mul e 4096
+off = ulong 0
+while lt off 4096 bound 512
+arn_w64 add dst off brd64 5 add src off
+off = add off 8
+end
+end
+cpufence
+nwr = rem add wr elems 63
+put qst 6 nwr
+arn_w32 add co 16 nwr
+cpufence
+if ring_db
+bar_w32 OFF_GSPQH0 0
+cpufence
+end
+end
+
+fn cmdq_send fn_id ulong plen ulong is_sync bool ring_db bool to void
+total = add 80 plen
+elems = div add total 4095 4096
+if eq elems 0
+elems = ulong 1
+end
+totb = mul elems 4096
+seq = ulong 0
+if is_sync
+seq = add get qst 4 1
+put qst 4 seq
+end
+tx = get qst 2
+put qst 2 add tx 1
+for i ulong 80
+put pay i 0
+end
+for i ulong sub totb total
+put pay add total i 0
+end
+pay_w32 36 tx
+pay_w32 40 elems
+pay_w32 48 0x03000000
+pay_w32 52 0x43505256
+pay_w32 56 add 32 plen
+pay_w32 60 fn_id
+pay_w32 64 0xffffffff
+pay_w32 68 0xffffffff
+pay_w32 72 seq
+ck = ulong 0
+pos = ulong 0
+while lt pos totb bound 4096
+ck = xor ck brd32 5 pos
+pos = add pos 4
+end
+pay_w32 32 ck
+cmdq_push_ring elems ring_db
+end
+
+fn build_cot_pkt to void
+for i ulong 1024
+put cot i 0
+end
+note MCTP SOM|EOM=0xc0000000, NVDM=0x1410de7e, ver=2, size=860
+put cot 3 0xc0
+put cot 4 0x7e
+put cot 5 0xde
+put cot 6 0x10
+put cot 7 0x14
+put cot 8 2
+put cot 10 0x5c
+put cot 11 0x03
+fmc_pa = aiova 14
+for i ulong 8
+put cot add 12 i uchar and shr fmc_pa mul i 8 255
+end
+bfd = get fds 3
+r = pread bfd cot 44 48 long get boff 4
+r = pread bfd cot 92 384 long get boff 5
+r = pread bfd cot 476 384 long get boff 6
+fp_pa = aiova 15
+for i ulong 8
+put cot add 860 i uchar and shr fp_pa mul i 8 255
+end
+end
+
+fn arena_write_logs to void
+lpos = ulong 0
+for i ulong 8
+id = ulong 0
+while ne get s_lognm lpos 124 bound 8
+id = or shl id 8 ulong get s_lognm lpos
+lpos = add lpos 1
+end
+lpos = add lpos 1
+sk = add i 2
+if eq i 7
+sk = ulong 9
+end
+eo = add get aoff 1 mul i 32
+arn_w64 eo id
+arn_w64 add eo 8 aiova sk
+arn_w64 add eo 16 get asz sk
+arn_w8 add eo 24 1
+arn_w8 add eo 25 1
+end
+for i ulong 7
+sk = add i 2
+np = div get asz sk 4096
+lo = get aoff sk
+lio = aiova sk
+for j ulong np bound 32
+arn_w64 add lo add ulong 8 mul j 8 add lio mul j 4096
+end
+end
+end
+
+fn arena_write_fixed isz ulong to void
+ro = get aoff 9
+arn_w64 ro aiova 10
+arn_w32 add ro 8 129
+arn_w64 add ro 16 4096
+arn_w64 add ro 24 266240
+arn_w32 add ro 44 0
+arn_w8 add ro 48 1
+arn_w64 add ro 72 IOVA_HEAP
+arn_w64 add ro 80 SZ_HEAP
+fo = get aoff 15
+arn_w32 fo 0
+arn_w32 add fo 8 2
+arn_w32 add fo 12 256
+arn_w64 add fo 16 aiova 0
+arn_w8 add fo 36 1
+arn_w32 add fo 40 2
+arn_w64 add fo 48 aiova 1
+wo = get aoff 0
+arn_w64 wo WPR_MAGIC
+arn_w64 add wo 8 1
+arn_w64 add wo 16 aiova 11
+arn_w64 add wo 24 isz
+arn_w64 add wo 32 aiova 12
+arn_w64 add wo 40 get bsz 2
+arn_w64 add wo 48 0xf000
+arn_w64 add wo 56 0x0a00
+arn_w64 add wo 64 0
+arn_w64 add wo 72 aiova 13
+arn_w64 add wo 80 4096
+arn_w64 add wo 128 SZ_HEAP
+arn_w64 add wo 224 aiova 17
+arn_w64 add wo 232 4096
+end
+
+fn arena_fill_radix rbase ulong rio ulong to void
+for lvl ulong 3
+l0 = get alvl lvl
+l1 = get alvl add lvl 1
+cnt_n = get anp add lvl 1
+for j ulong cnt_n bound 32768
+arn_w64 add rbase add l0 mul j 8 add rio add l1 mul j 4096
+end
+end
+end
+
+fn arena_build_radix isz ulong to int
+put anp 3 div add isz 4095 4096
+for j ulong 3
+ii = sub 3 j
+put anp sub ii 1 add div sub get anp ii 1 512 1
+end
+put alvl 0 0
+for i ulong 3
+put alvl add i 1 add get alvl i mul get anp i 4096
+end
+rsz = add get alvl 3 mul get anp 3 4096
+if not atake 11 rsz
+ret fail 32 neg long 1
+end
+arena_fill_radix get aoff 11 aiova 11
+if not stream_file_to_arena get boff 10 add get aoff 11 get alvl 3 isz
+ret fail 33 neg long 1
+end
+ret 0
+end
+
+fn step_build_arena to int
+put aused 0 0
+if not atake 0 4096
+ret fail 31 neg long 1
+end
+put asz 0 256
+if not atake 1 4096
+ret fail 31 neg long 2
+end
+for i ulong 7
+lsz = ulong 65536
+if eq i 5
+lsz = ulong 4096
+end
+if not atake add i 2 lsz
+ret fail 31 neg long 3
+end
+end
+if not atake 9 4096
+ret fail 31 neg long 4
+end
+if not atake 10 528384
+ret fail 31 neg long 5
+end
+put qst 0 add get aoff 10 4096
+put qst 1 add get qst 0 262144
+p10 = get aoff 10
+p10_io = aiova 10
+for i ulong 129
+arn_w64 add p10 mul i 8 add p10_io mul i 4096
+end
+rc = arena_build_radix get bsz 10
+if ne rc 0
+ret rc
+end
+if not atake 12 get bsz 2
+ret fail 34 neg long 1
+end
+if not stream_file_to_arena get boff 2 get aoff 12 get bsz 2
+ret fail 34 neg long 2
+end
+if not atake 13 4096
+ret fail 35 neg long 1
+end
+if not stream_file_to_arena get boff 12 get aoff 13 4096
+ret fail 35 neg long 2
+end
+if not atake 14 get bsz 3
+ret fail 36 neg long 1
+end
+if not stream_file_to_arena get boff 3 get aoff 14 get bsz 3
+ret fail 36 neg long 2
+end
+if not atake 15 4096
+ret fail 37 neg long 1
+end
+put asz 15 88
+if not atake 17 4096
+ret fail 38 neg long 1
+end
+arena_write_logs
+arena_write_fixed get bsz 10
+cmdq_init
+build_sysinfo
+for i ulong 936
+put pay add 80 i get sibuf i
+end
+cmdq_send 72 936 false false
+rlen = build_registry_37
+for i ulong rlen bound 4096
+put pay add 80 i get regbuf i
+end
+cmdq_send 73 rlen false false
+build_cot_pkt
+cpufence
+ostr m_arn
+odec get aused 0
+ostr m_arn2
+odec rlen
+ostr m_nl
+oflush
+ret 0
+end
+
+fn sec2_send_cot to int
+ok = false
+for i ulong 100000
+if eq bar_r32 OFF_SECQH0 bar_r32 OFF_SECQT0
+ok = true
+break
+end
+cpurelax
+end
+if not ok
+ret fail 40 neg long 1
+end
+bar_w32 OFF_SECEMC 0x01000000
+for i ulong 217
+bar_w32 OFF_SECEMD brd32 3 mul i 4
+end
+bar_w32 OFF_SECQT0 864
+bar_w32 OFF_SECQH0 0
+cpufence
+ret 0
+end
+
+fn sec2_read_emem n ulong to void
+bar_w32 OFF_SECEMC 0x02000000
+cnt = div n 4
+for i ulong cnt bound 256
+v = bar_r32 OFF_SECEMD
+base = mul i 4
+put srep base uchar and v 255
+put srep add base 1 uchar and shr v 8 255
+put srep add base 2 uchar and shr v 16 255
+put srep add base 3 uchar and shr v 24 255
+end
+end
+
+fn sec2_poll_msgq to long
+for p ulong 5000
+if ne bar_r32 OFF_SECMH0 bar_r32 OFF_SECMT0
+ret long p
+end
+w = waitio get efds 0 1 1000000
+end
+ret neg long 1
+end
+
+fn step_sec2_boot to int
+rc = sec2_send_cot
+if ne rc 0
+ret rc
+end
+polls = sec2_poll_msgq
+if lt polls 0
+ret fail 41 polls
+end
+mh0 = bar_r32 OFF_SECMH0
+n = add sub bar_r32 OFF_SECMT0 mh0 4
+if or lt n 20 gt n 1024
+ret fail 42 long n
+end
+sec2_read_emem n
+bar_w32 OFF_SECMT0 mh0
+bar_w32 OFF_SECMH0 mh0
+cpufence
+cmd = brd32 4 12
+ec = brd32 4 16
+ostr m_sec
+ohex32 cmd
+ostr m_sec2
+ohex32 ec
+ostr m_sec3
+odec ulong polls
+ostr m_nl
+oflush
+if or ne cmd 0x14 ne ec 0
+ret fail 43 long ec
+end
+ret 0
+end
+
+fn statq_copy_slot src ulong dst ulong to void
+for o ulong 4096 bound 4096
+put rxmsg add dst o uchar arn_r8 add src o
+end
+end
+
+fn statq_read_one to long
+co = get qst 0
+so = get qst 1
+wr = arn_r32 add so 16
+rd = get qst 5
+if eq wr rd
+ret 0
+end
+cpufence
+e0 = add so add 4096 mul rd 4096
+ecnt = arn_r32 add e0 40
+if or eq ecnt 0 gt ecnt 16
+ret neg long 1
+end
+for e ulong ecnt bound 16
+slot = rem add rd e 63
+statq_copy_slot add so add 4096 mul slot 4096 mul e 4096
+end
+nrd = rem add rd ecnt 63
+put qst 5 nrd
+arn_w32 add co 32 nrd
+cpufence
+ret long ecnt
+end
+
+fn wait_for_rpc want_fn ulong to int
+for p ulong 15000
+r = statq_read_one
+if lt r 0
+ret fail 51 r
+end
+if gt r 0
+fn_id = brd32 6 60
+res = brd32 6 64
+rlen = brd32 6 56
+ostr m_msg
+odec fn_id
+ostr m_res
+ohex32 res
+ostr m_len
+odec rlen
+ostr m_nl
+oflush
+if eq fn_id want_fn
+if ne res 0
+ret fail 52 long res
+end
+ret 0
+end
+else
+w = waitio get efds 0 1 1000000
+end
+end
+ret fail 53 neg long 11
+end
+
+fn send_guest_info to void
+for i ulong 792
+put pay add 80 i 0
+end
+pay_w32 80 43
+pay_w32 84 19
+pay_w32 88 len s_drv_v
+pay_w32 92 len s_drv_b
+pay_w32 96 len s_os_t
+for i ulong len s_drv_v
+put pay add 104 i get s_drv_v i
+end
+for i ulong len s_drv_b
+put pay add 360 i get s_drv_b i
+end
+for i ulong len s_os_t
+put pay add 616 i get s_os_t i
+end
+cmdq_send 1 792 true true
+end
+
+fn step_gsp_handshake to int
+so = get qst 1
+linked = false
+lpolls = ulong 0
+for p ulong 10000
+cpufence
+qs = arn_r32 add so 4
+ms = arn_r32 add so 8
+eo = arn_r32 add so 28
+if and eq qs 262144 and eq ms 4096 eq eo 4096
+linked = true
+lpolls = p
+break
+end
+w = waitio get efds 0 1 1000000
+end
+if not linked
+ret fail 50 neg long 1
+end
+ostr m_lnk
+odec lpolls
+ostr m_nl
+oflush
+rc = wait_for_rpc 4097
+if ne rc 0
+ret rc
+end
+send_guest_info
+rc = wait_for_rpc 1
+if ne rc 0
+ret rc
+end
+for i ulong 1792
+put pay add 80 i 0
+end
+cmdq_send 65 1792 true true
+rc = wait_for_rpc 65
+if ne rc 0
+ret rc
+end
+ret 0
+end
+
+
+global rma    ulong 64
+global chbm   ulong 64
+global rpbuf  uchar 184
+global rplv   ulong 8
+
+note Combined pure seeded-OM-2 Stage C RM + GMMU library (direct global buffers)
+note === gmmu.om ===
+note SPDX-License-Identifier: MIT OR GPL-2.0-only
+note gmmu: GB10B GPU page-table entries, VA index math, the walk plan and the TLB invalidate register
+note values. The kernel glue (kmod/aien_gpu_mem.c) allocates page-table pages and stores what this unit
+note returns; it decides nothing itself.
+note Sources (open-gpu-kernel-modules 580.173.02): GB10B = HalVarIdx 63 (g_chips2halspec_nvoc.c:114-117)
+note binds kgmmuFmtInitLevels_GB10X, kgmmuFmtInitPte/Pde/PdeMulti_GH10X (g_kern_gmmu_nvoc.c:625-705);
+note levels kern_gmmu_fmt_gb10x.c:51-61 + kern_gmmu_fmt_gh10x.c:53-118 (57-bit VA, PD4 [56], PD3 [55:47],
+note PD2 [46:38], PD1 [37:29], PD0 [28:21] dual 16-byte entries, PT_BIG [20:16], PT_SMALL [20:12]);
+note fields NV_MMU_VER3_* in common/inc/swref/published/hopper/gh100/dev_mmu.h:60-177.
+note Level numbers here: 0 PD4 (root) .. 4 PD0 (dual), 5 PT_BIG, 6 PT_SMALL.
+note Calls agpu_gmmu op a b; results 1000000 and up are refusals:
+note op 1 a=level b=va: entry index of va at that level. Refusal 1 level > 6, 6 va >= 2^57.
+note op 2 a=pa b=aperture: PDE (also the small half, word 1, of a dual PDE): ADDRESS 51:12, PCF 5:3 =
+note   2 VALID_CACHED_ATS_NOT_ALLOWED (gmmu_walk.c:745-755 with ATS off, kern_gmmu_gh100.c:221-256),
+note   APERTURE 2:1 (2 SYSTEM_COHERENT, 3 SYSTEM_NON_COHERENT). Refusal 2 address, 3 aperture.
+note op 3 a=pa b=flags: PTE. bit 0 of flags = GPU-uncached (volatile), bit 1 = non-coherent.
+note   VALID 0:0, APERTURE 2:1 (2 coherent or 3), PCF 7:3 = 16 REGULAR_RW_ATOMIC_CACHED_ACD or 17
+note   REGULAR_RW_ATOMIC_UNCACHED_ACD (what dmaUpdateVASpace_GF100 builds for a regular RW mapping,
+note   virt_mem_allocator_gm107.c:2436-2490: REGULAR, not RO, atomics on, ACD unless fabric MC), KIND 11:8
+note   = 0, ADDRESS 51:12, PEER_ID 63:61 = 0. Refusal 2 address, 4 flags.
+note op 4 a=root pa b=which: TLB invalidate words (kgmmuInvalidateTlb_GM107, kern_gmmu_gm107.c:103-259;
+note   kgmmuSetPdbToInvalidate_TU102, kern_gmmu_tu102.c:134-154; gb100/dev_vm.h:327-402):
+note   which 0 = PDB (BAR0 0xb830a0) ADDR 31:4 = low 28 bits of pa >> 12, APERTURE 1:1 = 1 SYS_MEM;
+note   which 1 = UPPER_PDB (0xb830a4) = pa >> 40, 20 bits; which 2 = MMU_INVALIDATE (0xb830b0) TRIGGER 31
+note   and ALL_VA 0, ALL_PDB 0, scope ALL_TLBS 0 = 2147483649 (0x80000001, Wolfram FromDigits).
+note   Refusal 2 root 0, not 4096-aligned or >= 2^52; 1 which > 2.
+note op 5 a=MMU_INVALIDATE read: 1 while TRIGGER (bit 31) is set, else 0 (kern_gmmu_tu102.c:50-85).
+note op 6 a=pa b=aperture: big half (word 0) of a dual PDE: ADDRESS_BIG 51:8 (shift 8), PCF_BIG 5:3 = 2,
+note   APERTURE_BIG 2:1. Refusal 2 address (not 256-aligned or >= 2^52), 3 aperture.
+note op 7 a=level: entries of one table (mmuFmtLevelSize: 2, 512, 512, 512, 256, 32, 512). Refusal 1.
+note op 8 a=level: bytes per entry (16 at PD0, else 8). Refusal 1.
+note op 9 a=level b=page shift (12, 16 or 21): the level the walk goes to next, or 7 when the entry at
+note   this level is the leaf. Refusal 1 level, 7 page shift.
+note op 10 a=level b=va: 0 when the CPU may write the entry for va at this level; refusal 5 when the
+note   level is PD0 or below and va is in GSP's range [4 GiB, 4.5 GiB) (gpu_vaspace.c:314-392: the client
+note   pins PD4..PD0 for it, GSP-RM writes everything under that PD0), 1 level > 6, 6 va >= 2^57.
+note Constants (decimal, from Wolfram): 2^57 = 144115188075855872, 2^52 = 4503599627370496,
+note 2^32 = 4294967296 (4 GiB), 2^32 + 2^29 = 4831838208 (4.5 GiB), 0x0FFFFFFF = 268435455,
+note 0xFFFFF = 1048575.
+fn s0_lvlo lv ulong to ulong
+if eq lv 0
+ret 56
+end
+if eq lv 1
+ret 47
+end
+if eq lv 2
+ret 38
+end
+if eq lv 3
+ret 29
+end
+if eq lv 4
+ret 21
+end
+if eq lv 5
+ret 16
+end
+ret 12
+end
+fn s0_lvbits lv ulong to ulong
+if eq lv 0
+ret 1
+end
+if eq lv 4
+ret 8
+end
+if eq lv 5
+ret 5
+end
+ret 9
+end
+fn s0_paok pa ulong al ulong to bool
+if eq pa 0
+ret false
+end
+if ne and pa sub al 1 0
+ret false
+end
+ret lt pa 4503599627370496
+end
+fn s0_vaidx lv ulong va ulong to ulong
+if gt lv 6
+ret 1000001
+end
+if ge va 144115188075855872
+ret 1000006
+end
+m = sub shl ulong 1 s0_lvbits lv 1
+ret and shr va s0_lvlo lv m
+end
+fn s0_pdenc pa ulong ap ulong al ulong to ulong
+if not s0_paok pa al
+ret 1000002
+end
+if or lt ap 2 gt ap 3
+ret 1000003
+end
+ret or or pa 16 shl ap 1
+end
+fn s0_ptenc pa ulong fl ulong to ulong
+if not s0_paok pa 4096
+ret 1000002
+end
+if gt fl 3
+ret 1000004
+end
+ap = add 2 shr fl 1
+pcf = add 16 and fl 1
+ret or or 1 shl ap 1 or shl pcf 3 pa
+end
+fn s0_tlbw pa ulong wh ulong to ulong
+if not s0_paok pa 4096
+ret 1000002
+end
+fr = shr pa 12
+if eq wh 0
+ret or shl and fr 268435455 4 2
+end
+if eq wh 1
+ret and shr fr 28 1048575
+end
+if eq wh 2
+ret 2147483649
+end
+ret 1000001
+end
+fn s0_nextlv lv ulong ps ulong to ulong
+if gt lv 6
+ret 1000001
+end
+if and ne ps 12 and ne ps 16 ne ps 21
+ret 1000007
+end
+if lt lv 4
+ret add lv 1
+end
+if eq lv 4
+if eq ps 21
+ret 7
+end
+if eq ps 16
+ret 5
+end
+ret 6
+end
+if eq lv 5
+if eq ps 16
+ret 7
+end
+ret 1000001
+end
+if eq ps 12
+ret 7
+end
+ret 1000001
+end
+fn s0_cpuok lv ulong va ulong to ulong
+if gt lv 6
+ret 1000001
+end
+if ge va 144115188075855872
+ret 1000006
+end
+if and ge lv 4 and ge va 4294967296 lt va 4831838208
+ret 1000005
+end
+ret 0
+end
+fn s0_lvcount lv ulong to ulong
+if gt lv 6
+ret 1000001
+end
+ret shl ulong 1 s0_lvbits lv
+end
+fn agpu_gmmu op ulong a ulong b ulong to ulong
+if eq op 1
+ret s0_vaidx a b
+end
+if eq op 2
+ret s0_pdenc a b 4096
+end
+if eq op 3
+ret s0_ptenc a b
+end
+if eq op 4
+ret s0_tlbw a b
+end
+if eq op 5
+ret shr and a 2147483648 31
+end
+if eq op 6
+ret s0_pdenc a b 256
+end
+if eq op 7
+ret s0_lvcount a
+end
+if eq op 8
+if gt a 6
+ret 1000001
+end
+if eq a 4
+ret 16
+end
+ret 8
+end
+if eq op 9
+ret s0_nextlv a b
+end
+if eq op 10
+ret s0_cpuok a b
+end
+ret 1000099
+end
+
+note === rpdes.om ===
+note SPDX-License-Identifier: MIT OR GPL-2.0-only
+note rpdes: build NV90F1_CTRL_VASPACE_COPY_SERVER_RESERVED_PDES_PARAMS (184 bytes, little endian;
+note common/sdk/nvidia/inc/ctrl/ctrl90f1.h:270-332; offsets measured with gdb ptype /o on the 580.173.02
+note headers, /tmp/owndrv/stagec-layout/layouts1.txt:140-155) the way CPU-RM fills it for a GSP client
+note (_gvaspacePopulatePDEentries, src/kernel/mem_mgr/gpu_vaspace.c:5221-5259, and
+note gvaspaceGetPageLevelInfo, gpu_vaspace.c:3976-4033):
+note 0 hSubDevice = 0 and 4 subDeviceId = 0 (the caller may set its subdevice handle), 8 pageSize =
+note 2 MiB (1 << GMMU_PD0_VADDR_BIT_LO 21, gpu_vaspace.c:64), 16 virtAddrLo = 4 GiB, 24 virtAddrHi =
+note 4.5 GiB - 1, 32 numLevelsToCopy = 5 (PD4 .. PD0: the walk stops at the level with page shift 21),
+note 36..39 zero, then levels[6] of 24 bytes from 40: physAddress u64, size u64, aperture u32 at 16,
+note pageShift u8 at 20, 21..23 zero. Level i: page shift 56 47 38 29 21 (virtAddrBitLo,
+note kern_gmmu_fmt_gh10x.c:62-103); size = mmuFmtLevelSize: 16 for PD4 (2 entries of 8,
+note kgmmuGetPDBAllocSize_GP100 for every directory, gmmu_walk.c:151-153), 4096 for PD3, PD2, PD1 and PD0
+note (512 x 8, 256 x 16); aperture = GMMU_APERTURE_SYS_COH 4 for cached system memory, else
+note GMMU_APERTURE_SYS_NONCOH 3 (the enum of inc/libraries/mmu/gmmu_fmt.h:271-318, not the PDE field).
+note levels[5] stays zero.
+note lv: [0..4] device addresses of the PD4, PD3, PD2, PD1, PD0 pages covering 4 GiB, [5] 1 when those
+note pages are CPU-cached (coherent), 0 when not; [6], [7] unused.
+note Result 0, or refusal 1000001 a level address is 0, not 4096-aligned or >= 2^52; 1000002 lv[5] > 1.
+note Constants (Wolfram): 2 MiB = 2097152, 4 GiB = 4294967296, 4.5 GiB - 1 = 4831838207 (0x11FFFFFFF),
+note 2^52 = 4503599627370496.
+fn s1_st64 o ulong v ulong to void
+for k ulong 8
+put rpbuf add o k uchar and shr v mul k 8 255
+end
+end
+fn s1_shiftof i ulong to ulong
+if eq i 0
+ret 56
+end
+if eq i 1
+ret 47
+end
+if eq i 2
+ret 38
+end
+if eq i 3
+ret 29
+end
+ret 21
+end
+fn agpu_rpdes to ulong
+for i ulong 5
+a = get rplv i
+if or or eq a 0 ne and a 4095 0 ge a 4503599627370496
+ret 1000001
+end
+end
+if gt get rplv 5 1
+ret 1000002
+end
+for k ulong 184
+put rpbuf k uchar 0
+end
+s1_st64 8 2097152
+s1_st64 16 4294967296
+s1_st64 24 4831838207
+put rpbuf 32 uchar 5
+ap = add 3 get rplv 5
+for i ulong 5
+o = add 40 mul i 24
+s1_st64 o get rplv i
+sz = ulong 4096
+if eq i 0
+sz = 16
+end
+s1_st64 add o 8 sz
+put rpbuf add o 16 uchar ap
+put rpbuf add o 20 uchar s1_shiftof i
+end
+ret 0
+end
+
+note === rm.om ===
+note SPDX-License-Identifier: MIT OR GPL-2.0-only
+note rm: build one stage-C GSP-RM RPC payload into the staging buffer (kmod d->msg_tx) at byte 80,
+note from scalar inputs. om/seal.om then adds the element and RPC headers. Layouts are NVIDIA's
+note 580.173.02 structures (MIT headers), offsets as compiled from those headers (docs/STAGE-C.md
+note section 0 and 6; tests/host/parity_rm.c fills the real C structs and compares every byte).
+note Call: agpu_rm_build op m a. m = the 65536-byte staging buffer. a = 64 u64 words: inputs in
+note a[0..47] per op; on success a[48] = RPC function, a[49] = rpclen (bytes the RPC length counts),
+note a[50] = placed (payload bytes present), the result is 0. Refusal = 1000000 plus:
+note 1 unknown op, 2 a handle is 0, 3 a value does not fit its field, 4 an address or offset not
+note aligned, 5 GPFIFO entries not a power of two in 8..65536, 6 ChID above 4095, 7 a cache attribute
+note other than 0 (cached) or 1 (uncached), 8 promote entry count or buffer id out of range,
+note 9 reserved-PDE params not the [4 GiB, 4.5 GiB) 2 MiB shape, 10 control params too large.
+note Hex constants written in decimal (each converted with Wolfram, docs/STAGE-C.md section 6):
+note 4294967295 = 0xffffffff, 2097152 = 0x200000; class ids: 128 = 0x80 NV01_DEVICE_0, 8320 = 0x2080
+note NV20_SUBDEVICE_0, 37105 = 0x90f1 FERMI_VASPACE_A, 41068 = 0xa06c KEPLER_CHANNEL_GROUP_A,
+note 36967 = 0x9067 FERMI_CONTEXT_SHARE_A. The controls are om/rmctl.om, the channel om/rmchan.om.
+fn s2_p32 o ulong v ulong to void
+put pay o uchar and v 255
+put pay add o 1 uchar and shr v 8 255
+put pay add o 2 uchar and shr v 16 255
+put pay add o 3 uchar and shr v 24 255
+end
+fn s2_p64 o ulong v ulong to void
+s2_p32 o and v 4294967295
+s2_p32 add o 4 shr v 32
+end
+fn s2_zero o ulong n ulong to void
+k = ulong 0
+while lt k n bound 65536
+put pay add o k 0
+k = add k 1
+end
+end
+note a[i..i+n) all fit 32 bits
+fn s2_fits i ulong n ulong to bool
+k = ulong 0
+while lt k n bound 64
+if gt get rma add i k 4294967295
+ret false
+end
+k = add k 1
+end
+ret true
+end
+fn s2_nonzero i ulong n ulong to bool
+k = ulong 0
+while lt k n bound 64
+if eq get rma add i k 0
+ret false
+end
+k = add k 1
+end
+ret true
+end
+fn s2_done fnum ulong rlen ulong placed ulong to ulong
+put rma 48 fnum
+put rma 49 rlen
+put rma 50 placed
+ret 0
+end
+note rpc_gsp_rm_alloc_v03_00 at 80: hClient, hParent, hObject, hClass, status 0, paramsSize, flags 0
+note (op 9, the channel, is om/rmchan.om)
+fn s2_ahdr h1 ulong h2 ulong h3 ulong cls ulong psize ulong to void
+s2_zero 80 add 32 psize
+s2_p32 80 h1
+s2_p32 84 h2
+s2_p32 88 h3
+s2_p32 92 cls
+s2_p32 100 psize
+end
+note four ASCII bytes
+fn s2_ch4 o ulong b0 ulong b1 ulong b2 ulong b3 ulong to void
+put pay o uchar b0
+put pay add o 1 uchar b1
+put pay add o 2 uchar b2
+put pay add o 3 uchar b3
+end
+note op 1 SET_GUEST_SYSTEM_INFO, rpc_set_guest_system_info_v03_00 (792 bytes): vgxVersion 0x2B (43) /
+note 0x13 (19), three 256-byte strings with their buffer length 256, guestClNum 38369854
+note (NV_BUILD_CHANGELIST_NUM, common/inc/nvBldVer.h:47). Strings: "580.173.02" (NV_VERSION_STRING),
+note "rel/gpu_drv/r580/r582_69-609" (NV_BUILD_BRANCH_VERSION), title "aien-gpu" (ours; informational).
+fn s2_sgsi to ulong
+s2_zero 80 792
+s2_p32 80 43
+s2_p32 84 19
+s2_p32 88 256
+s2_p32 92 256
+s2_p32 96 256
+s2_p32 100 38369854
+s2_ch4 104 53 56 48 46
+s2_ch4 108 49 55 51 46
+put pay 112 48
+put pay 113 50
+s2_ch4 360 114 101 108 47
+s2_ch4 364 103 112 117 95
+s2_ch4 368 100 114 118 47
+s2_ch4 372 114 53 56 48
+s2_ch4 376 47 114 53 56
+s2_ch4 380 50 95 54 57
+s2_ch4 384 45 54 48 57
+s2_ch4 616 97 105 101 110
+s2_ch4 620 45 103 112 117
+ret s2_done 1 792 792
+end
+note op 3 ROOT: GSP_RM_ALLOC(hClient, 0, hClient, NV01_ROOT 0, NV0000_ALLOC_PARAMETERS 120 bytes:
+note hClient @0, processID @4). a0 hClient, a1 pid.
+fn s2_aroot to ulong
+h = get rma 0
+s2_ahdr h 0 h 0 120
+s2_p32 112 h
+s2_p32 116 get rma 1
+ret s2_done 103 32 152
+end
+note op 4 DEVICE: (hClient, hClient, hDevice, 0x80, NV0080_ALLOC_PARAMETERS 56: deviceId @0,
+note hClientShare @4 = hClient, vaMode @48 = 0 OPTIONAL_MULTIPLE_VASPACES). a0 hClient, a1 hDevice, a2 deviceId.
+fn s2_adev to ulong
+h = get rma 0
+s2_ahdr h h get rma 1 128 56
+s2_p32 112 get rma 2
+s2_p32 116 h
+ret s2_done 103 32 88
+end
+note op 5 SUBDEVICE: (hClient, hDevice, hSub, 0x2080, {subDeviceId}). a0..a3.
+fn s2_asub to ulong
+s2_ahdr get rma 0 get rma 1 get rma 2 8320 4
+s2_p32 112 get rma 3
+ret s2_done 103 32 36
+end
+note op 6 VASPACE: (hClient, hDevice, hVas, 0x90f1, NV_VASPACE_ALLOCATION_PARAMETERS 56: index 0 GPU_NEW,
+note flags 0 (RM-owned, not IS_EXTERNALLY_OWNED), vaSize @8, vaBase @40 = 0). a0 hClient a1 hDevice
+note a2 hVas a3 vaSize (nonzero, multiple of 2 MiB).
+fn s2_avas to ulong
+s = get rma 3
+if or eq s 0 ne rem s 2097152 0
+ret 1000004
+end
+s2_ahdr get rma 0 get rma 1 get rma 2 37105 56
+s2_p64 120 s
+ret s2_done 103 32 88
+end
+note op 7 TSG: (hClient, hDevice, hTsg, 0xa06c, NV_CHANNEL_GROUP_ALLOCATION_PARAMETERS 20: hVASpace @8,
+note engineType @12 = 1 NV2080_ENGINE_TYPE_GRAPHICS). a0 hClient a1 hDevice a2 hTsg a3 hVas.
+fn s2_atsg to ulong
+s2_ahdr get rma 0 get rma 1 get rma 2 41068 20
+s2_p32 120 get rma 3
+s2_p32 124 1
+ret s2_done 103 32 52
+end
+note op 8 CTXSHARE: (hClient, hTsg, hCtx, 0x9067, NV_CTXSHARE_ALLOCATION_PARAMETERS 12: hVASpace @0,
+note flags @4 = 1 SUBCONTEXT_ASYNC, subctxId 0). a0 hClient a1 hTsg a2 hCtx a3 hVas.
+fn s2_actx to ulong
+s2_ahdr get rma 0 get rma 1 get rma 2 36967 12
+s2_p32 112 get rma 3
+s2_p32 116 1
+ret s2_done 103 32 44
+end
+note op 10 COMPUTE: (hClient, hChan, hObj, class), no params (the client passes NULL, nvrm.c).
+fn s2_acomp to ulong
+s2_ahdr get rma 0 get rma 1 get rma 2 get rma 3 0
+ret s2_done 103 32 32
+end
+fn s2_bld op ulong to ulong
+if eq op 1
+ret s2_sgsi 
+end
+if eq op 2
+s2_zero 80 1792
+ret s2_done 65 1792 1792
+end
+if eq op 3
+ret s2_aroot 
+end
+if eq op 4
+ret s2_adev 
+end
+if eq op 5
+ret s2_asub 
+end
+if eq op 6
+ret s2_avas 
+end
+if eq op 7
+ret s2_atsg 
+end
+if eq op 8
+ret s2_actx 
+end
+if eq op 10
+ret s2_acomp 
+end
+ret 1000001
+end
+note Handles: ops 3..10 refuse a 0 handle or one above 32 bits (ops 1 and 2 name none; 9 checks its own).
+fn s2_hok op ulong to ulong
+n = ulong 0
+if or eq op 3 eq op 4
+n = 2
+end
+if or eq op 5 eq op 6
+n = 3
+end
+if or or eq op 7 eq op 8 eq op 10
+n = 4
+end
+if not s2_fits 0 n
+ret 1000003
+end
+if not s2_nonzero 0 n
+ret 1000002
+end
+ret 0
+end
+fn agpu_rm_build op ulong to ulong
+r = s2_hok op 
+if ne r 0
+ret r
+end
+ret s2_bld op 
+end
+
+note === rmctl.om ===
+note SPDX-License-Identifier: MIT OR GPL-2.0-only
+note rmctl: build one stage-C GSP_RM_CONTROL / FREE / UNLOADING_GUEST_DRIVER payload into the staging
+note buffer at byte 80 (split from om/rm.om, which builds the allocations: one kcheck stack budget each).
+note Call: agpu_rm_ctl op m a, same contract and refusal codes as om/rm.om (a[48] function, a[49] rpclen,
+note a[50] placed; 1000000 + code). Ops 11..17 below. Hex constants written in decimal (Wolfram):
+note 4294967295 = 0xffffffff, 2097152 = 0x200000, 4294967296 = 0x100000000, 4831838207 = 0x11fffffff,
+note 2431713542 = 0x90f10106, 2691432714 = 0xa06c010a, 2691432705 = 0xa06c0101, 545259819 = 0x2080012b.
+note (A first draft had 2416967942 for 0x90f10106; the Wolfram conversion caught it.)
+fn s3_p32 o ulong v ulong to void
+put pay o uchar and v 255
+put pay add o 1 uchar and shr v 8 255
+put pay add o 2 uchar and shr v 16 255
+put pay add o 3 uchar and shr v 24 255
+end
+fn s3_p64 o ulong v ulong to void
+s3_p32 o and v 4294967295
+s3_p32 add o 4 shr v 32
+end
+fn s3_r32 o ulong to ulong
+x = or ulong get pay o shl ulong get pay add o 1 8
+y = or shl ulong get pay add o 2 16 shl ulong get pay add o 3 24
+ret or x y
+end
+fn s3_r64 o ulong to ulong
+ret or s3_r32 o shl s3_r32 add o 4 32
+end
+fn s3_zero o ulong n ulong to void
+k = ulong 0
+while lt k n bound 65536
+put pay add o k 0
+k = add k 1
+end
+end
+note a[i..i+n) all fit 32 bits
+fn s3_fits i ulong n ulong to bool
+k = ulong 0
+while lt k n bound 64
+if gt get rma add i k 4294967295
+ret false
+end
+k = add k 1
+end
+ret true
+end
+fn s3_nonzero i ulong n ulong to bool
+k = ulong 0
+while lt k n bound 64
+if eq get rma add i k 0
+ret false
+end
+k = add k 1
+end
+ret true
+end
+fn s3_done fnum ulong rlen ulong placed ulong to ulong
+put rma 48 fnum
+put rma 49 rlen
+put rma 50 placed
+ret 0
+end
+note rpc_gsp_rm_control_v03_00 at 80: hClient, hObject, cmd, status 0, paramsSize, flags 0
+fn s3_chdr hc ulong ho ulong cmd ulong psize ulong to void
+s3_zero 80 add 40 psize
+s3_p32 80 hc
+s3_p32 84 ho
+s3_p32 88 cmd
+s3_p32 96 psize
+end
+note op 11 CONTROL with zeroed params of a3 bytes, first u32 = a4 (baseIndex, runlistId) when a3 >= 4.
+note a0 hClient a1 hObject a2 cmd.
+fn s3_actl to ulong
+n = get rma 3
+if gt n 65376
+ret 1000010
+end
+s3_chdr get rma 0 get rma 1 get rma 2 n
+if ge n 4
+if gt get rma 4 4294967295
+ret 1000003
+end
+s3_p32 120 get rma 4
+end
+ret s3_done 76 add 40 n add 40 n
+end
+note op 12 PROMOTE_FAULT_METHOD_BUFFERS on (hClient, hTsg), 0xa06c010a, 88 bytes: two
+note NV2080_CTRL_INTERNAL_MEMDESC_INFO {base, size, alignment 1, addressSpace 1, cpuCacheAttrib 0 cached}
+note (kernel_channel_group_api.c:450-489), bar2Addr 0, numValidEntries 2. a0 hClient a1 hTsg a2 base0
+note a3 size0 a4 base1 a5 size1.
+fn s3_imd o ulong base ulong size ulong to void
+s3_p64 o base
+s3_p64 add o 8 size
+s3_p64 add o 16 1
+s3_p32 add o 24 1
+s3_p32 add o 28 0
+end
+fn s3_afmb to ulong
+if or eq get rma 3 0 eq get rma 5 0
+ret 1000004
+end
+if or ne and get rma 2 4095 0 ne and get rma 4 4095 0
+ret 1000004
+end
+s3_chdr get rma 0 get rma 1 2691432714 88
+s3_imd 120 get rma 2 get rma 3
+s3_imd 152 get rma 4 get rma 5
+s3_p32 200 2
+ret s3_done 76 128 128
+end
+note op 13 PROMOTE_CTX on (hClient, hSub), 0x2080012b, NV2080_CTRL_GPU_PROMOTE_CTX_PARAMS 560:
+note engineType 1 (GR0) @0, hChanClient @12, hObject (channel) @16, entryCount @40, entries @48 (32 each):
+note gpuPhysAddr, gpuVirtAddr, size, physAttr (APERTURE 1:0 COH_SYS 1 or NCOH_SYS 2 | GPU_CACHEABLE_NO 4,
+note kgrctxPrepareInitializeCtxBuffer), bufferId u16 @28, bInitialize @30, bNonmapped @31.
+note a0 hClient a1 hSub a2 hChan a3 count (1..6); entry k at a[8 + 6k]: pa va size uncached bufid flags
+note (bit0 bInitialize, bit1 bNonmapped).
+fn s3_pent k ulong to ulong
+i = add ulong 8 mul k 6
+o = add 168 mul k 32
+if or gt get rma add i 3 1 gt get rma add i 4 12
+ret 1000008
+end
+if or gt get rma add i 5 3 ne and get rma i 4095 0
+ret 1000004
+end
+s3_p64 o get rma i
+s3_p64 add o 8 get rma add i 1
+s3_p64 add o 16 get rma add i 2
+s3_p32 add o 24 add 5 get rma add i 3
+put pay add o 28 uchar get rma add i 4
+put pay add o 30 uchar and get rma add i 5 1
+put pay add o 31 uchar shr get rma add i 5 1
+ret 0
+end
+fn s3_aprom to ulong
+n = get rma 3
+if or eq n 0 gt n 6
+ret 1000008
+end
+s3_chdr get rma 0 get rma 1 545259819 560
+s3_p32 120 1
+s3_p32 132 get rma 0
+s3_p32 136 get rma 2
+s3_p32 160 n
+k = ulong 0
+while lt k n bound 6
+r = s3_pent k
+if ne r 0
+ret r
+end
+k = add k 1
+end
+ret s3_done 76 600 600
+end
+note op 14 COPY_SERVER_RESERVED_PDES on (hClient, hVas), 0x90f10106: the kernel copied the 184-byte
+note params from kmod/aien_gpu_mem.c (agpu_vas_reserved_pdes) to 120. This writes the header and
+note hSubDevice @0 / subDeviceId @4 (0), and checks the shape: pageSize 2 MiB @8, virtAddrLo 4 GiB @16,
+note virtAddrHi 4.5 GiB - 1 @24, numLevelsToCopy 1..6 @32, each level's physAddress 4 KiB aligned.
+fn s3_arpd to ulong
+if ne s3_r64 128 2097152
+ret 1000009
+end
+if or ne s3_r64 136 4294967296 ne s3_r64 144 4831838207
+ret 1000009
+end
+n = s3_r32 152
+if or eq n 0 gt n 6
+ret 1000009
+end
+k = ulong 0
+while lt k n bound 6
+if ne and s3_r64 add 160 mul k 24 4095 0
+ret 1000009
+end
+k = add k 1
+end
+s3_p32 80 get rma 0
+s3_p32 84 get rma 1
+s3_p32 88 2431713542
+s3_p32 92 0
+s3_p32 96 184
+s3_p32 100 0
+s3_p32 104 0
+s3_p32 108 0
+s3_p64 112 0
+s3_p32 120 get rma 2
+s3_p32 124 0
+ret s3_done 76 224 224
+end
+note op 15 GPFIFO_SCHEDULE on (hClient, hTsg), 0xa06c0101, {bEnable 1, bSkipSubmit 0, bSkipEnable 0}.
+fn s3_asch to ulong
+s3_chdr get rma 0 get rma 1 2691432705 3
+put pay 120 1
+ret s3_done 76 43 43
+end
+note op 16 FREE (fn 10): NVOS00_PARAMETERS_v03_00 {hRoot, hObjectParent 0, hObjectOld, status 0}.
+fn s3_afree to ulong
+s3_zero 80 16
+s3_p32 80 get rma 0
+s3_p32 88 get rma 1
+ret s3_done 10 16 16
+end
+note Handles: a0 and a1 are handles for every op but 17; 13 and 14 also name a2.
+fn s3_hok op ulong to ulong
+n = ulong 2
+if or eq op 13 eq op 14
+n = 3
+end
+if eq op 17
+n = 0
+end
+if not s3_fits 0 n
+ret 1000003
+end
+if not s3_nonzero 0 n
+ret 1000002
+end
+ret 0
+end
+fn agpu_rm_ctl op ulong to ulong
+r = s3_hok op 
+if ne r 0
+ret r
+end
+if eq op 11
+ret s3_actl 
+end
+if eq op 12
+ret s3_afmb 
+end
+if eq op 13
+ret s3_aprom 
+end
+if eq op 14
+ret s3_arpd 
+end
+if eq op 15
+ret s3_asch 
+end
+if eq op 16
+ret s3_afree 
+end
+if eq op 17
+s3_zero 80 8
+ret s3_done 47 8 8
+end
+ret 1000001
+end
+
+note === rmchan.om ===
+note SPDX-License-Identifier: MIT OR GPL-2.0-only
+note rmchan: build GSP_RM_ALLOC of the GPFIFO channel (NV_CHANNEL_ALLOC_PARAMS, 368 bytes) into the
+note staging buffer at byte 80 (op 9 of om/rm.om, a unit of its own for the kcheck stack budget).
+note Call: agpu_rm_chan op m a (op 9 only); same contract and refusal codes as om/rm.om.
+note Decimal constants (Wolfram):
+note 4294967295 = 0xffffffff, 2097152 = 1 << 21 (NVOS04_FLAGS_CHANNEL_USERD_INDEX_PAGE_FIXED_TRUE).
+fn s4_p32 o ulong v ulong to void
+put pay o uchar and v 255
+put pay add o 1 uchar and shr v 8 255
+put pay add o 2 uchar and shr v 16 255
+put pay add o 3 uchar and shr v 24 255
+end
+fn s4_p64 o ulong v ulong to void
+s4_p32 o and v 4294967295
+s4_p32 add o 4 shr v 32
+end
+fn s4_zero o ulong n ulong to void
+k = ulong 0
+while lt k n bound 65536
+put pay add o k 0
+k = add k 1
+end
+end
+note a[i..i+n) all fit 32 bits
+fn s4_fits i ulong n ulong to bool
+k = ulong 0
+while lt k n bound 64
+if gt get rma add i k 4294967295
+ret false
+end
+k = add k 1
+end
+ret true
+end
+fn s4_nonzero i ulong n ulong to bool
+k = ulong 0
+while lt k n bound 64
+if eq get rma add i k 0
+ret false
+end
+k = add k 1
+end
+ret true
+end
+fn s4_done fnum ulong rlen ulong placed ulong to ulong
+put rma 48 fnum
+put rma 49 rlen
+put rma 50 placed
+ret 0
+end
+note NV_MEMORY_DESC_PARAMS at o: base, size, addressSpace 1 (ADDR_SYSMEM), cacheAttrib
+fn s4_mdesc o ulong base ulong size ulong cache ulong to void
+s4_p64 o base
+s4_p64 add o 8 size
+s4_p32 add o 16 1
+s4_p32 add o 20 cache
+end
+note rpc_gsp_rm_alloc_v03_00 at 80: hClient, hParent, hObject, hClass, status 0, paramsSize, flags 0
+fn s4_ahdr h1 ulong h2 ulong h3 ulong cls ulong psize ulong to void
+s4_zero 80 add 32 psize
+s4_p32 80 h1
+s4_p32 84 h2
+s4_p32 88 h3
+s4_p32 92 cls
+s4_p32 100 psize
+end
+fn s4_pow2ok n ulong to bool
+if or lt n 8 gt n 65536
+ret false
+end
+ret eq and n sub n 1 0
+end
+note channel inputs (a): 0 hClient 1 hTsg 2 hChan 3 class 4 hObjectError 5 ring VA 6 entries 7 chid
+note 8 hCtx 9 hVas 10 hUserd 11 userdOff 12 inst iova 13 userd iova 14 userd cache 15 mthd iova
+note 16 mthd size 17 err iova 18 err size 19 err cache 20 pid 21 privilege (0 user, 1 admin, 2 kernel)
+fn s4_chanok to ulong
+if not s4_nonzero 0 5
+ret 1000002
+end
+if or eq get rma 8 0 eq get rma 10 0
+ret 1000002
+end
+if not s4_fits 0 5
+ret 1000003
+end
+if not s4_fits 8 3
+ret 1000003
+end
+if or gt get rma 20 4294967295 gt get rma 21 2
+ret 1000003
+end
+if not s4_pow2ok get rma 6
+ret 1000005
+end
+if gt get rma 7 4095
+ret 1000006
+end
+ret 0
+end
+fn s4_chanal to ulong
+if or ne and get rma 5 7 0 ne and get rma 11 511 0
+ret 1000004
+end
+if or ne and get rma 12 4095 0 ne and get rma 13 511 0
+ret 1000004
+end
+if or ne and get rma 15 4095 0 eq get rma 16 0
+ret 1000004
+end
+if or ne and get rma 17 3 0 lt get rma 18 16
+ret 1000004
+end
+if or gt get rma 14 1 gt get rma 19 1
+ret 1000007
+end
+ret 0
+end
+note NV_CHANNEL_ALLOC_PARAMS (368) at 112, as _kchannelSendChannelAllocRpc (kernel_channel.c:2665-2846)
+note fills it for a GSP client: hObjectBuffer 0, flags = USERD_INDEX_VALUE chid % 8 (10:8),
+note USERD_INDEX_PAGE_VALUE chid / 8 (20:12), USERD_INDEX_PAGE_FIXED 1 (21:21), runqueue 0;
+note internalFlags = PRIVILEGE (1:0) | ERROR_NOTIFIER_TYPE_MEMORY 3 (3:2) | ECC_ERROR_NOTIFIER_TYPE_NONE 1 (5:4).
+fn s4_chanput to void
+s4_p32 112 get rma 4
+s4_p64 120 get rma 5
+s4_p32 128 get rma 6
+c = get rma 7
+s4_p32 132 or or shl rem c 8 8 shl div c 8 12 2097152
+s4_p32 136 get rma 8
+s4_p32 140 get rma 9
+s4_p32 144 get rma 10
+s4_p64 176 get rma 11
+s4_mdesc 256 get rma 12 4096 0
+s4_mdesc 280 get rma 13 512 get rma 14
+s4_mdesc 304 get rma 12 512 0
+s4_mdesc 328 get rma 15 get rma 16 0
+s4_p32 356 or get rma 21 28
+s4_mdesc 360 get rma 17 get rma 18 get rma 19
+s4_p32 408 get rma 20
+end
+fn s4_achan to ulong
+r = s4_chanok 
+if ne r 0
+ret r
+end
+r = s4_chanal 
+if ne r 0
+ret r
+end
+s4_ahdr get rma 0 get rma 1 get rma 2 get rma 3 368
+s4_chanput 
+ret s4_done 103 32 400
+end
+fn agpu_rm_chan op ulong to ulong
+if ne op 9
+ret 1000001
+end
+ret s4_achan 
+end
+
+note === rmchk.om ===
+note SPDX-License-Identifier: MIT OR GPL-2.0-only
+note rmchk: check GSP-RM's stage-C replies (as om/mqget.om copied them into kmod d->msg_rx: element
+note header 0..47, rpc header 48..79, payload from 80; a control's params from 120) and decide the
+note values the kernel takes from them. Every value that depends on GSP-RM is read here at run time and
+note a mismatch is a named refusal, never a guess (docs/STAGE-C.md).
+note Call: agpu_rm_check op m a. m = the 65536-byte reply. a = 64 u64 words, inputs and outputs per op.
+note Result 0 accept (or the op's own small result), or 1000000 plus the refusal code below.
+note op 1 reply: a0 expected function, a1 expected sequence, a2 minimum payload bytes. Result 1: not this
+note   reply (another function or sequence: the caller handles it as an event); 2: rpc_result != 0;
+note   3: the RPC's status field != 0 (GSP_RM_ALLOC @16, GSP_RM_CONTROL @12, FREE @12 of the payload,
+note   rpc.c:11236-11241, 10978-11060, 11311-11354); 0 accept. Out a8 function, a9 rpc_result,
+note   a10 rpc_result_private, a11 status. Refusal 1: the RPC length is shorter than a2 + 32.
+note op 2 SET_GUEST_SYSTEM_INFO reply: rpc_result_private 0 and vgxVersion 0x2B (43) / 0x13 (19)
+note   (vgpu_version.h:33-34; rpc.c:8752-8790), else refusal 2. Out a0 major, a1 minor.
+note op 3 GspStaticConfigInfo (1792 bytes at 80): refusal 3 shorter, 4 an internal handle is 0
+note   (hInternalClient @1728, hInternalDevice @1732, hInternalSubdevice @1736), 5 two are equal.
+note   Out a0 client, a1 device, a2 subdevice.
+note op 4 FIFO_GET_DEVICE_INFO_TABLE reply (3212 bytes at 120: baseIndex @0, numEntries @4, bMore @8,
+note   entries[32] @12, 100 bytes each, engineData[16] @0): looks for GR0, engineData[2] (RM_ENGINE_TYPE)
+note   = 1 with engineData[12] (IS_HOST_DRIVEN_ENGINE) != 0 (engine_info.h:37-99). a6 = baseIndex sent.
+note   Out a0 found, a1 runlist (engineData[3]), a2 bMore, a3 numEntries, a4 CHRAM_PRI_BASE [14],
+note   a5 RUNLIST_PRI_BASE [11]. Refusal 6 numEntries > 32 or baseIndex not echoed, 7 runlist above 127
+note   (doorbell RUNLIST_ID 22:16 is 7 bits on GB20B, gb202/dev_vm.h:29; om/rmarg.om op 4 builds the token).
+note op 5 INTERNAL_FIFO_GET_NUM_CHANNELS reply {runlistId, numChannels}: a0 runlist sent; refusal 8 when
+note   runlistId is not echoed or numChannels is not 1..4096 (ChID VECTOR 11:0). Out a1 numChannels.
+note op 6 CE_GET_FAULT_METHOD_BUFFER_SIZE reply {size}: refusal 9 unless 1..16777216. Out a0 size.
+note op 7 INTERNAL_STATIC_KGR_GET_CONTEXT_BUFFERS_INFO reply (GR0 = engineContextBuffersInfo[0]: 26
+note   {size, alignment} at 120 + 8 id): a10 = max subcontexts (op 8). Main (id 0 GRAPHICS) 4096..64 MiB,
+note   patch (id 16 GRAPHICS_PATCH) 1..64 MiB, priv access map (id 24) 0..16 MiB, every alignment 0 or a
+note   power of two up to 2 MiB, else refusal 10; a10 outside 1..64 is refusal 11. Out a0 main bytes =
+note   align4k(size) + 4096 * a10 (kgraphicsGetMainCtxBufferSize, kernel_graphics.c:1743-1776),
+note   a1 main align, a2 patch bytes, a3 patch align, a4 access map bytes, a5 access map align.
+note op 8 INTERNAL_STATIC_KGR_GET_INFO reply: GR0 infoList[0x2C MAX_SUBCONTEXT_COUNT].data at 120 + 352
+note   + 4; refusal 11 unless 1..64. Out a0.
+note op 9 GPU_GET_CLASSLIST_V2 reply {numClasses, classList[200]}: refusal 6 numClasses > 200, 12 no
+note   known compute or GPFIFO class. Out a0 compute class (0xcec0 BLACKWELL_COMPUTE_B, else 0xcdc0
+note   BLACKWELL_COMPUTE_A), a1 GPFIFO class (0xca6f BLACKWELL_CHANNEL_GPFIFO_B, else 0xc96f _A).
+note Decimal constants (aien-calc receipts in docs/calc-receipts, listed in docs/STATUS.md): 52928 = 0xcec0, 52672 = 0xcdc0, 51823 = 0xca6f, 51567 = 0xc96f,
+note 67108864 = 64 MiB, 16777216 = 16 MiB, 2097152 = 2 MiB.
+fn s5_r32 o ulong to ulong
+x = or ulong get rxmsg o shl ulong get rxmsg add o 1 8
+y = or shl ulong get rxmsg add o 2 16 shl ulong get rxmsg add o 3 24
+ret or x y
+end
+fn s5_reply to ulong
+f = s5_r32 60
+put rma 8 f
+put rma 9 s5_r32 64
+put rma 10 s5_r32 68
+put rma 11 0
+if or ne f get rma 0 ne s5_r32 72 get rma 1
+ret 1
+end
+if lt s5_r32 56 add 32 get rma 2
+ret 1000001
+end
+if ne get rma 9 0
+ret 2
+end
+s = ulong 0
+if eq f 103
+s = s5_r32 96
+end
+if or eq f 76 eq f 10
+s = s5_r32 92
+end
+put rma 11 s
+if ne s 0
+ret 3
+end
+ret 0
+end
+fn s5_vers to ulong
+put rma 0 s5_r32 80
+put rma 1 s5_r32 84
+if ne s5_r32 68 0
+ret 1000002
+end
+if or ne get rma 0 43 ne get rma 1 19
+ret 1000002
+end
+ret 0
+end
+fn s5_stat3 to ulong
+if lt s5_r32 56 1824
+ret 1000003
+end
+c = s5_r32 1808
+d = s5_r32 1812
+s = s5_r32 1816
+put rma 0 c
+put rma 1 d
+put rma 2 s
+if or eq c 0 or eq d 0 eq s 0
+ret 1000004
+end
+if or eq c d or eq c s eq d s
+ret 1000005
+end
+ret 0
+end
+note engineData[k] of device-info entry i
+fn s5_ed i ulong k ulong to ulong
+ret s5_r32 add add 132 mul i 100 mul k 4
+end
+fn s5_devinfo to ulong
+n = s5_r32 124
+if or gt n 32 ne s5_r32 120 get rma 6
+ret 1000006
+end
+put rma 0 0
+put rma 2 ulong get rxmsg 128
+put rma 3 n
+i = ulong 0
+while lt i n bound 32
+if and eq s5_ed i 2 1 ne s5_ed i 12 0
+put rma 0 1
+put rma 1 s5_ed i 3
+put rma 4 s5_ed i 14
+put rma 5 s5_ed i 11
+if gt get rma 1 127
+ret 1000007
+end
+ret 0
+end
+i = add i 1
+end
+ret 0
+end
+fn s5_nchan to ulong
+n = s5_r32 124
+put rma 1 n
+if or ne s5_r32 120 get rma 0 or eq n 0 gt n 4096
+ret 1000008
+end
+ret 0
+end
+fn s5_alignok v ulong to bool
+if eq v 0
+ret true
+end
+if gt v 2097152
+ret false
+end
+ret eq and v sub v 1 0
+end
+fn s5_ctxinfo to ulong
+ms = get rma 10
+if or eq ms 0 gt ms 64
+ret 1000011
+end
+s = s5_r32 120
+p = s5_r32 248
+q = s5_r32 312
+if or lt s 4096 gt s 67108864
+ret 1000010
+end
+if or eq p 0 or gt p 67108864 gt q 16777216
+ret 1000010
+end
+if not and s5_alignok s5_r32 124 s5_alignok s5_r32 252
+ret 1000010
+end
+if not s5_alignok s5_r32 316
+ret 1000010
+end
+put rma 0 add and add s 4095 18446744073709547520 mul 4096 ms
+put rma 1 s5_r32 124
+put rma 2 p
+put rma 3 s5_r32 252
+put rma 4 q
+put rma 5 s5_r32 316
+ret 0
+end
+fn s5_grinfo to ulong
+v = s5_r32 476
+put rma 0 v
+if or eq v 0 gt v 64
+ret 1000011
+end
+ret 0
+end
+fn s5_classes to ulong
+n = s5_r32 120
+if gt n 200
+ret 1000006
+end
+put rma 0 0
+put rma 1 0
+i = ulong 0
+while lt i n bound 200
+c = s5_r32 add 124 mul i 4
+if or eq c 52928 and eq c 52672 eq get rma 0 0
+put rma 0 c
+end
+if or eq c 51823 and eq c 51567 eq get rma 1 0
+put rma 1 c
+end
+i = add i 1
+end
+if or eq get rma 0 0 eq get rma 1 0
+ret 1000012
+end
+ret 0
+end
+fn agpu_rm_check op ulong to ulong
+if eq op 1
+ret s5_reply 
+end
+if eq op 2
+ret s5_vers 
+end
+if eq op 3
+ret s5_stat3 
+end
+if eq op 4
+ret s5_devinfo 
+end
+if eq op 5
+ret s5_nchan 
+end
+if eq op 6
+v = s5_r32 120
+put rma 0 v
+if or eq v 0 gt v 16777216
+ret 1000009
+end
+ret 0
+end
+if eq op 7
+ret s5_ctxinfo 
+end
+if eq op 8
+ret s5_grinfo 
+end
+if eq op 9
+ret s5_classes 
+end
+ret 1000013
+end
+
+note === rmarg.om ===
+note SPDX-License-Identifier: MIT OR GPL-2.0-only
+note rmarg: the stage-C decisions that are not RPC payloads: ChID allocation, AGPU_CHAN_CREATE argument
+note checks and the work-submit token.
+note Call: agpu_rm_arg op bm a. bm = 64 u64 words, the ChID bitmap of GR0's runlist (bit c of word c/64
+note set = ChID c in use; 4096 ChIDs, the doorbell VECTOR field 11:0). a = 64 u64 words.
+note op 1 allocate: a0 = numChannels as GSP-RM reported it (INTERNAL_FIFO_GET_NUM_CHANNELS, read at
+note   run time; 0 = never read). Result the lowest free ChID below a0, now set in bm (CPU-RM allocates
+note   ChIDs, kchannelAllocHwID_GM107, arch/maxwell/kernel_channel_gm107.c:420), or refusal
+note   1 numChannels 0 or above 4096, 2 every ChID in use.
+note op 2 release: a0 numChannels, a1 ChID; result 0, or refusal 3 when the ChID is not below a0 or not
+note   in use.
+note op 3 AGPU_CHAN_CREATE arguments: a0 entries, a1 ring_off, a2 userd_off, a3 ring_handle,
+note   a4 userd_handle, a5 err_handle. Result 0 or refusal 4 entries not a power of two in 8..65536,
+note   5 ring_off not 8-aligned or not below 2^48, 6 userd_off not 512-aligned (USERD is 512 bytes,
+note   kernel_fifo_gm107.c:1545-1555) or not below 2^48, 7 a handle 0 or above 32 bits.
+note op 4 work-submit token: a0 runlist, a1 ChID. Result (runlist << 16) | ChID | bit 30
+note   (kfifoGenerateWorkSubmitTokenHal_GB202, the HAL GB20B takes, generated/g_kernel_fifo_nvoc.c:647;
+note   arch/blackwell/kernel_fifo_gb202.c; DOORBELL RUNLIST_ID 22:16, VECTOR 11:0, RUNLIST_DOORBELL 30:30
+note   with ENABLE = 1, gb202/dev_vm.h:27-32), or refusal 8 runlist above 127 or ChID above 4095 (the
+note   fields are 7 and 12 bits). GB10B takes the GB100 HAL instead: no bit 30, and there bit 22 is
+note   RUNLIST_DOORBELL with DISABLE = 1 (gb100/dev_vm.h:620-628).
+note op 5 unload: a0 = GSP falcon MAILBOX0 (BAR0 0x110040). Result 1 when it is 0x80000000
+note   (LIBOS_INTERRUPT_PROCESSOR_SUSPENDED, _kgspIsProcessorSuspended, kernel_gsp_tu102.c:1226-1240), else 0.
+note op 6 halt: a0 = RISC-V CPUCTL (BAR0 0x111388). Result 1 when HALTED (4:4, gh100/dev_riscv_pri.h:62)
+note   is set, else 0 (kgspTeardown_GH100, kernel_gsp_gh100.c:995-1004).
+note Decimal constants (aien-calc receipts in docs/calc-receipts, listed in docs/STATUS.md):
+note 281474976710656 = 2^48, 4294967295 = 0xffffffff, 2147483648 = 0x80000000, 1073741824 = 2^30.
+fn s6_bit c ulong to bool
+ret ne and get chbm div c 64 shl ulong 1 rem c 64 0
+end
+fn s6_chidal n ulong to ulong
+if or eq n 0 gt n 4096
+ret 1000001
+end
+c = ulong 0
+while lt c n bound 4096
+if not s6_bit c
+w = div c 64
+put chbm w or get chbm w shl ulong 1 rem c 64
+ret c
+end
+c = add c 1
+end
+ret 1000002
+end
+fn s6_chidrel n ulong c ulong to ulong
+if or ge c n gt n 4096
+ret 1000003
+end
+if not s6_bit c
+ret 1000003
+end
+w = div c 64
+put chbm w and get chbm w not shl ulong 1 rem c 64
+ret 0
+end
+fn s6_hdlok h ulong to bool
+ret and ne h 0 le h 4294967295
+end
+fn s6_chanarg to ulong
+n = get rma 0
+if or or lt n 8 gt n 65536 ne and n sub n 1 0
+ret 1000004
+end
+if or ne and get rma 1 7 0 ge get rma 1 281474976710656
+ret 1000005
+end
+if or ne and get rma 2 511 0 ge get rma 2 281474976710656
+ret 1000006
+end
+if not and s6_hdlok get rma 3 and s6_hdlok get rma 4 s6_hdlok get rma 5
+ret 1000007
+end
+ret 0
+end
+fn agpu_rm_arg op ulong to ulong
+if eq op 1
+ret s6_chidal get rma 0
+end
+if eq op 2
+ret s6_chidrel get rma 0 get rma 1
+end
+if eq op 3
+ret s6_chanarg 
+end
+if eq op 4
+if or gt get rma 0 127 gt get rma 1 4095
+ret 1000008
+end
+ret or or shl get rma 0 16 get rma 1 1073741824
+end
+if eq op 5
+if eq get rma 0 2147483648
+ret 1
+end
+ret 0
+end
+if eq op 6
+ret and shr get rma 0 4 1
+end
+ret 1000009
+end
+
+
+note =========================================================================
+note Rung 2B + Rung 3: Pure Seeded-OM-2 Userspace VFIO Stage C Compute Channel
+note (0xcec0) + 5-Level Blackwell GMMU + M16 0x16c0ffee + SM121 2:4 Sparse
+note NVFP4 (OMMA.SF.SP.168128, 1.0 PFLOP/s ceiling) + Clean GSP Unload.
+note ZERO C, ZERO gcc, ZERO custom .ko, ZERO nvidia.ko, ZERO CUDA.
+note =========================================================================
+
+const VA_COMP   ulong 0x1000000000
+const OFF_TLB_PDB   ulong 0x00b830a0
+const OFF_TLB_UPPER ulong 0x00b830a4
+const OFF_TLB_TRIG  ulong 0x00b830b0
+const OFF_DOORBELL  ulong 0x00bb0090
+
+global cused  ulong 1
+global cinfo  ulong 64
+global gcb_sz ulong 8
+global gcb_al ulong 8
+global gcb_of ulong 8
+global qmd0   uint 96
+global qmd1   uint 96
+global cb0    uint 224
+global pb_u32 uint 2048
+global pb_cnt ulong 1
+global sp_cod uint 512
+global sp_len ulong 1
+
+text mc_hdr  "OMEGA_GPU_VFIO_COMPUTE: start (ZERO nvidia.ko, ZERO .ko, ZERO C)\n"
+text mc_stgc "  stage_c_facts_ok runlist="
+text mc_nch  " nchan="
+text mc_cls  " compute="
+text mc_gp   " gpfifo="
+text mc_main " main_ctx="
+text mc_gmmu "  gmmu_5lvl_ok root_iova="
+text mc_chan "  channel_0xcec0_ok chid="
+text mc_tok  " token="
+text mc_flt  " fault_st="
+text mc_m16  "OMEGA_VFIO_RUNG2B_M16: PASS marker=0x16c0ffee neg_ctrl=0 fault_st=0\n"
+text mc_m16f "OMEGA_VFIO_RUNG2B_M16: FAIL got=0x"
+text mc_r3   "OMEGA_VFIO_RUNG3_OMMA_SP_168128: PASS ctas=48 warps=384 iters="
+text mc_r3ns " elapsed_ns="
+text mc_r3tf " tflops_x100="
+text mc_r3d  " d0="
+text mc_r3f  "OMEGA_VFIO_RUNG3_OMMA_SP_168128: FAIL mark=0x"
+text mc_unld "  gsp_unload_ok mb0="
+text mc_ctl  " cpuctl="
+text mc_pass "OMEGA_GPU_VFIO_COMPUTE: ALL_PASS\n"
+
+fn c_r32 off ulong to ulong
+ret mapget get mh 5 off 4
+end
+
+fn c_w32 off ulong v ulong to void
+r = mapset get mh 5 off 4 v
+end
+
+fn c_w64 off ulong v ulong to void
+r = mapset get mh 5 off 8 v
+end
+
+fn c_take sz ulong al ulong to ulong
+a = al
+if lt a 4096
+a = ulong 4096
+end
+u = get cused 0
+rem_u = and u sub a 1
+if ne rem_u 0
+u = add u sub a rem_u
+end
+sz_a = and add sz 4095 not ulong 4095
+if gt add u sz_a get g_comp 0
+ret ulong 0
+end
+put cused 0 add u sz_a
+ret u
+end
+
+fn rma_zero to void
+for i ulong 64
+put rma i 0
+end
+end
+
+fn rm_rpc_call kind ulong op ulong to int
+r = ulong 1000001
+if eq kind 0
+r = agpu_rm_build op
+end
+if eq kind 1
+r = agpu_rm_ctl op
+end
+if eq kind 2
+r = agpu_rm_chan op
+end
+if ge r 1000000
+ret fail 60 long r
+end
+fn_id = get rma 48
+plen = get rma 50
+cmdq_send fn_id plen true true
+rc = wait_for_rpc fn_id
+if ne rc 0
+ret rc
+end
+ret 0
+end
+
+fn rm_ctl_call hc ulong ho ulong cmd ulong psize ulong v0 ulong to int
+rma_zero
+put rma 0 hc
+put rma 1 ho
+put rma 2 cmd
+put rma 3 psize
+put rma 4 v0
+ret rm_rpc_call 1 11
+end
+
+fn rm_alloc4_call op ulong a0 ulong a1 ulong a2 ulong a3 ulong to int
+rma_zero
+put rma 0 a0
+put rma 1 a1
+put rma 2 a2
+put rma 3 a3
+ret rm_rpc_call 0 op
+end
+
+fn step_gsp_unload to void
+rma_zero
+rc = rm_rpc_call 1 17
+for i ulong 5000
+mb = bar_r32 OFF_GSPMB0
+put rma 0 mb
+if eq agpu_rm_arg 5 1
+break
+end
+w = waitio get efds 0 1 1000000
+end
+for i ulong 5000
+ctl = bar_r32 OFF_GSPCTL
+put rma 0 ctl
+if eq agpu_rm_arg 6 1
+break
+end
+w = waitio get efds 0 1 1000000
+end
+ostr mc_unld
+ohex32 bar_r32 OFF_GSPMB0
+ostr mc_ctl
+ohex32 bar_r32 OFF_GSPCTL
+ostr m_nl
+oflush
+end
+
+fn tlb_invalidate root_iova ulong to int
+w0 = agpu_gmmu 4 root_iova 0
+w1 = agpu_gmmu 4 root_iova 1
+w2 = agpu_gmmu 4 root_iova 2
+cpufence
+for i ulong 50000
+if eq agpu_gmmu 5 bar_r32 OFF_TLB_TRIG 0 0
+break
+end
+cpurelax
+end
+bar_w32 OFF_TLB_PDB w0
+bar_w32 OFF_TLB_UPPER w1
+bar_w32 OFF_TLB_TRIG w2
+cpufence
+for i ulong 50000
+if eq agpu_gmmu 5 bar_r32 OFF_TLB_TRIG 0 0
+ret 0
+end
+cpurelax
+end
+ret fail 68 neg long 110
+end
+
+fn gmmu_map_one gm ulong lm ulong pd0 ulong to int
+pt = c_take 4096 4096
+if eq pt 0
+ret fail 62 neg long 13
+end
+pde = agpu_gmmu 2 add IOVA_COMP pt 2
+c_w64 add pd0 mul lm 16 0
+c_w64 add pd0 add mul lm 16 8 pde
+cbase = add IOVA_COMP mul gm 2097152
+for pg ulong 512
+pa = add cbase mul pg 4096
+c_w64 add pt mul pg 8 agpu_gmmu 3 pa 1
+end
+ret 0
+end
+
+fn gmmu_map_pd0 pd0 ulong base_m ulong cnt_m ulong to int
+for lm ulong cnt_m bound 256
+rc = gmmu_map_one add base_m lm lm pd0
+if ne rc 0
+ret rc
+end
+end
+ret 0
+end
+
+fn gmmu_map_all pd1 ulong to int
+n2m = get g_comp 1
+npd0 = div add n2m 255 256
+for d ulong npd0 bound 256
+pd0_d = c_take 4096 4096
+if eq pd0_d 0
+ret fail 62 neg long 12
+end
+c_w64 add pd1 mul add ulong 128 d 8 agpu_gmmu 2 add IOVA_COMP pd0_d 2
+base_m = mul d 256
+cnt_m = sub n2m base_m
+if gt cnt_m 256
+cnt_m = 256
+end
+rc = gmmu_map_pd0 pd0_d base_m cnt_m
+if ne rc 0
+ret rc
+end
+end
+ret 0
+end
+
+fn step_build_gmmu to int
+note Allocate 5-level Blackwell GMMU covering [4 GiB, 4.5 GiB) (GSP) + [64 GiB, 64 GiB + sz_comp) (multi-GiB compute, 1:1 IOVA=VA)
+t0 = monons
+pd4 = c_take 4096 4096
+pd3 = c_take 4096 4096
+pd2 = c_take 4096 4096
+pd1 = c_take 4096 4096
+pd0_4g = c_take 4096 4096
+if eq pd0_4g 0
+ret fail 62 neg long 12
+end
+put cinfo 20 pd4
+put rplv 0 add IOVA_COMP pd4
+put rplv 1 add IOVA_COMP pd3
+put rplv 2 add IOVA_COMP pd2
+put rplv 3 add IOVA_COMP pd1
+put rplv 4 add IOVA_COMP pd0_4g
+put rplv 5 1
+c_w64 pd4 agpu_gmmu 2 add IOVA_COMP pd3 2
+c_w64 pd3 agpu_gmmu 2 add IOVA_COMP pd2 2
+c_w64 pd2 agpu_gmmu 2 add IOVA_COMP pd1 2
+c_w64 add pd1 64 agpu_gmmu 2 add IOVA_COMP pd0_4g 2
+rc = gmmu_map_all pd1
+if ne rc 0
+ret rc
+end
+cpufence
+dt_g = ulong sub monons t0
+npd0 = div add get g_comp 1 255 256
+ostr mc_gmmu
+ohex64 add IOVA_COMP pd4
+ostr mc_gpd0
+odec npd0
+ostr mc_dmab
+odec get g_comp 0
+ostr mc_dmans
+odec dt_g
+ostr m_nl
+oflush
+ret 0
+end
+
+fn step_stagec_facts to int
+note Extract internal handles from GET_GSP_STATIC_INFO (already in rxmsg!)
+rma_zero
+r = agpu_rm_check 3
+if ge r 1000000
+ret fail 61 long r
+end
+hc = get rma 0
+hd = get rma 1
+hs = get rma 2
+put cinfo 0 hc
+put cinfo 1 hd
+put cinfo 2 hs
+note KGR_GET_INFO (0x20800a2a = 545262122)
+rc = rm_ctl_call hc hs 545262122 3712 0
+if ne rc 0
+ret rc
+end
+rma_zero
+r = agpu_rm_check 8
+if ge r 1000000
+ret fail 61 long r
+end
+maxsub = get rma 0
+put cinfo 3 maxsub
+note KGR_CTX_BUFFERS_INFO (0x20800a32 = 545262130)
+rc = rm_ctl_call hc hs 545262130 1664 0
+if ne rc 0
+ret rc
+end
+rma_zero
+put rma 10 maxsub
+r = agpu_rm_check 7
+if ge r 1000000
+ret fail 61 long r
+end
+put cinfo 4 get rma 0
+put cinfo 5 get rma 1
+put cinfo 6 get rma 2
+put cinfo 7 get rma 3
+put cinfo 8 get rma 4
+put cinfo 9 get rma 5
+for gi ulong 7
+go = add 120 mul add ulong 17 gi 8
+put gcb_sz gi brd32 6 go
+put gcb_al gi brd32 6 add go 4
+end
+note FIFO_DEVICE_INFO (0x20801112 = 545263890)
+base = ulong 0
+found = ulong 0
+while lt base 256 bound 8
+rc = rm_ctl_call hc hs 545263890 3212 base
+if ne rc 0
+ret rc
+end
+rma_zero
+put rma 6 base
+r = agpu_rm_check 4
+if ge r 1000000
+ret fail 61 long r
+end
+if ne get rma 0 0
+found = 1
+put cinfo 10 get rma 1
+break
+end
+if eq get rma 2 0
+break
+end
+base = add base 32
+end
+if eq found 0
+ret fail 61 neg long 19
+end
+note FIFO_NUM_CHANNELS (0x20800a61 = 545262177)
+rc = rm_ctl_call hc hs 545262177 8 get cinfo 10
+if ne rc 0
+ret rc
+end
+rma_zero
+put rma 0 get cinfo 10
+r = agpu_rm_check 5
+if ge r 1000000
+ret fail 61 long r
+end
+put cinfo 11 get rma 1
+note CE_FAULT_MTHD_SIZE (0x20802a08 = 545270280)
+rc = rm_ctl_call hc hs 545270280 4 0
+if ne rc 0
+ret rc
+end
+rma_zero
+r = agpu_rm_check 6
+if ge r 1000000
+ret fail 61 long r
+end
+put cinfo 12 get rma 0
+note GET_CLASSLIST_V2 (0x00800292 = 8389266)
+rc = rm_ctl_call hc hd 8389266 804 0
+if ne rc 0
+ret rc
+end
+rma_zero
+r = agpu_rm_check 9
+if ge r 1000000
+ret fail 61 long r
+end
+put cinfo 13 get rma 0
+put cinfo 14 get rma 1
+ostr mc_stgc
+odec get cinfo 10
+ostr mc_nch
+odec get cinfo 11
+ostr mc_cls
+ohex32 get cinfo 13
+ostr mc_gp
+ohex32 get cinfo 14
+ostr mc_main
+odec get cinfo 4
+ostr m_nl
+oflush
+ret 0
+end
+
+fn step_stagec_alloc to int
+uc = ulong 3252158464
+ud = ulong 3735879681
+us = ulong 3735879682
+uv = ulong 3735879683
+rc = rm_alloc4_call 3 uc 1 0 0
+if ne rc 0
+ret rc
+end
+rc = rm_alloc4_call 4 uc ud 0 0
+if ne rc 0
+ret rc
+end
+rc = rm_alloc4_call 5 uc ud us 0
+if ne rc 0
+ret rc
+end
+rc = rm_alloc4_call 6 uc ud uv 1099511627776
+if ne rc 0
+ret rc
+end
+r = agpu_rpdes
+if ne r 0
+ret fail 63 long r
+end
+for i ulong 184
+put pay add 120 i get rpbuf i
+end
+rma_zero
+put rma 0 uc
+put rma 1 uv
+put rma 2 us
+rc = rm_rpc_call 1 14
+if ne rc 0
+ret rc
+end
+put cinfo 28 c_take 4096 4096
+put cinfo 29 c_take get cinfo 12 4096
+put cinfo 30 c_take get cinfo 12 4096
+put cinfo 31 c_take get cinfo 4 get cinfo 5
+put cinfo 32 c_take get cinfo 6 get cinfo 7
+put cinfo 33 0
+put cinfo 34 0
+if gt get cinfo 8 0
+put cinfo 33 c_take get cinfo 8 get cinfo 9
+put cinfo 34 c_take get cinfo 8 get cinfo 9
+end
+for gi ulong 7
+put gcb_of gi 0
+if gt get gcb_sz gi 0
+put gcb_of gi c_take get gcb_sz gi get gcb_al gi
+end
+end
+put cinfo 21 c_take 65536 4096
+put cinfo 22 c_take 65536 4096
+put cinfo 23 c_take 4096 4096
+put cinfo 35 c_take 4096 4096
+put cinfo 24 c_take 65536 4096
+put cinfo 25 c_take 4096 4096
+put cinfo 26 c_take 65536 4096
+put cinfo 27 c_take 4096 4096
+if eq get cinfo 27 0
+ret fail 64 neg long 12
+end
+ret tlb_invalidate add IOVA_COMP get cinfo 20
+end
+
+fn step_stagec_promote to int
+uc = ulong 3252158464
+us = ulong 3735879682
+uh = ulong 3735879686
+rma_zero
+put rma 0 uc
+put rma 1 us
+put rma 2 uh
+put rma 8 add IOVA_COMP get cinfo 31
+put rma 9 add VA_COMP get cinfo 31
+put rma 10 get cinfo 4
+put rma 12 0
+put rma 13 1
+put rma 14 add IOVA_COMP get cinfo 32
+put rma 15 add VA_COMP get cinfo 32
+put rma 16 get cinfo 6
+put rma 18 2
+put rma 19 1
+np = ulong 2
+if gt get cinfo 33 0
+put rma 20 add IOVA_COMP get cinfo 33
+put rma 21 add VA_COMP get cinfo 33
+put rma 22 get cinfo 8
+put rma 24 10
+put rma 25 1
+put rma 26 add IOVA_COMP get cinfo 34
+put rma 28 get cinfo 8
+put rma 30 11
+put rma 31 3
+np = 4
+end
+put rma 3 np
+rc = rm_rpc_call 1 13
+if ne rc 0
+ret rc
+end
+rma_zero
+put rma 0 uc
+put rma 1 us
+put rma 2 uh
+n2 = ulong 0
+for gi ulong 4
+if gt get gcb_of gi 0
+eo = add ulong 8 mul n2 ulong 6
+put rma add eo 1 add VA_COMP get gcb_of gi
+put rma add eo 4 add ulong 3 gi
+n2 = add n2 1
+end
+end
+if gt n2 0
+put rma 3 n2
+rc = rm_rpc_call 1 13
+if ne rc 0
+ret rc
+end
+end
+rma_zero
+put rma 0 uc
+put rma 1 us
+put rma 2 uh
+n3 = ulong 0
+for gi ulong 3
+gidx = add ulong 4 gi
+if gt get gcb_of gidx 0
+eo = add ulong 8 mul n3 ulong 6
+if ge gidx 5
+put rma eo add IOVA_COMP get gcb_of gidx
+put rma add eo 2 get gcb_sz gidx
+put rma add eo 5 1
+end
+put rma add eo 1 add VA_COMP get gcb_of gidx
+put rma add eo 4 add ulong 3 gidx
+n3 = add n3 1
+end
+end
+if gt n3 0
+put rma 3 n3
+rc = rm_rpc_call 1 13
+if ne rc 0
+ret rc
+end
+end
+ret 0
+end
+
+fn step_stagec_channel to int
+rc = step_stagec_alloc
+if ne rc 0
+ret rc
+end
+rma_zero
+put rma 0 get cinfo 11
+chid = agpu_rm_arg 1
+if ge chid 1000000
+ret fail 65 long chid
+end
+put cinfo 15 chid
+rc = rm_alloc4_call 7 3252158464 3735879681 3735879684 3735879683
+if ne rc 0
+ret rc
+end
+rma_zero
+put rma 0 3252158464
+put rma 1 3735879684
+put rma 2 add IOVA_COMP get cinfo 29
+put rma 3 get cinfo 12
+put rma 4 add IOVA_COMP get cinfo 30
+put rma 5 get cinfo 12
+rc = rm_rpc_call 1 12
+if ne rc 0
+ret rc
+end
+rc = rm_alloc4_call 8 3252158464 3735879684 3735879685 3735879683
+if ne rc 0
+ret rc
+end
+rma_zero
+put rma 0 3252158464
+put rma 1 3735879684
+put rma 2 3735879686
+put rma 3 get cinfo 14
+put rma 4 1
+put rma 5 add VA_COMP get cinfo 21
+put rma 6 1024
+put rma 7 chid
+put rma 8 3735879685
+put rma 9 0
+put rma 10 2
+put rma 11 8192
+put rma 12 add IOVA_COMP get cinfo 28
+put rma 13 add IOVA_COMP add get cinfo 21 8192
+put rma 14 0
+put rma 15 add IOVA_COMP get cinfo 29
+put rma 16 get cinfo 12
+put rma 17 add IOVA_COMP get cinfo 35
+put rma 18 4096
+put rma 19 0
+put rma 20 1
+put rma 21 0
+rc = rm_rpc_call 2 9
+if ne rc 0
+ret rc
+end
+root_io = add IOVA_COMP get cinfo 20
+old_sc = c_r32 add get cinfo 28 0x2a0
+if ne and old_sc 4095 1
+c_w32 add get cinfo 28 0x2a0 or and root_io 0xfffff000 and old_sc 4095
+c_w32 add get cinfo 28 0x2a4 shr root_io 32
+cpufence
+end
+rc = step_stagec_promote
+if ne rc 0
+ret rc
+end
+rc = rm_alloc4_call 10 3252158464 3735879686 3735879687 get cinfo 13
+if ne rc 0
+ret rc
+end
+rma_zero
+put rma 0 get cinfo 10
+put rma 1 chid
+tok = agpu_rm_arg 4
+if eq tok 1000008
+ret fail 66 long tok
+end
+put cinfo 16 tok
+rma_zero
+put rma 0 3252158464
+put rma 1 3735879684
+rc = rm_rpc_call 1 15
+if ne rc 0
+ret rc
+end
+put cinfo 17 0
+ostr mc_chan
+odec chid
+ostr mc_tok
+ohex32 tok
+ostr mc_flt
+ohex32 bar_r32 OFF_FAULT
+ostr m_nl
+oflush
+ret 0
+end
+
+fn step_run_m16 to int
+bfifo = get cinfo 21
+bpb = get cinfo 22
+bmark = get cinfo 23
+mva = add VA_COMP bmark
+pbva = add VA_COMP bpb
+c_w32 bmark 0
+c_w32 bpb 536944640
+c_w32 add bpb 4 get cinfo 13
+c_w32 add bpb 8 537198615
+c_w32 add bpb 12 and mva 4294967295
+c_w32 add bpb 16 shr mva 32
+c_w32 add bpb 20 381747182
+c_w32 add bpb 24 0
+c_w32 add bpb 28 1048577
+cpufence
+gpe = or or pbva shl ulong 8 42 ulong 2199023255552
+c_w64 bfifo gpe
+cpufence
+c_w32 add bfifo 8332 1
+cpufence
+note Negative control: withhold doorbell 100 ms -> marker MUST remain 0
+w = sleepns long 100000000
+if ne c_r32 bmark 0
+ret fail 70 long c_r32 bmark
+end
+note Ring BAR0+0xbb0090 doorbell with bit-30 token
+bar_w32 OFF_DOORBELL get cinfo 16
+cpufence
+got = ulong 0
+for p ulong 2000
+got = c_r32 bmark
+if eq got 381747182
+break
+end
+w = sleepns long 1000000
+end
+put cinfo 17 1
+if ne got 381747182
+ostr mc_m16f
+ohex32 got
+ostr mc_flt
+ohex32 bar_r32 OFF_FAULT
+ostr m_nl
+oflush
+ret fail 71 long got
+end
+ostr mc_m16
+oflush
+ret 0
+end
+
+fn sp_emit w0 uint w1 uint w2 uint w3 uint to void
+n = get sp_len 0
+put sp_cod n w0
+put sp_cod add n 1 w1
+put sp_cod add n 2 w2
+put sp_cod add n 3 w3
+put sp_len 0 add n 4
+end
+
+fn sp_build_omma_kernel mode ulong iters uint to void
+put sp_len 0 0
+if eq mode 0
+sp_emit uint 31053 uint 0 uint 58720256 uint 0x000fea00
+sp_emit uint 16546119 uint 4294967292 uint 58982399 uint 1032192
+ret
+end
+sp_emit or uint 30722 shl uint 2 16 uint 0x44444444 uint 3840 uint 0x000fe200
+sp_emit or uint 30722 shl uint 3 16 uint 0x38383838 uint 3840 uint 0x000fe200
+sp_emit or uint 30722 shl uint 6 16 uint 0x38383838 uint 3840 uint 0x000fe200
+for r ulong 12
+sp_emit or uint 30722 shl uint add ulong 4 r 16 uint 0x22222222 uint 3840 uint 0x000fe200
+end
+for r ulong 32
+sp_emit or uint 30722 shl uint add ulong 16 r 16 uint 0 uint 3840 uint 0x000fe200
+end
+sp_emit or uint 30722 shl uint 48 16 iters uint 3840 uint 0x000fec00
+loop_pc = div get sp_len 0 4
+for rep ulong 4
+for g ulong 8
+rd = uint add ulong 16 mul g ulong 4
+w0 = or or uint 29823 shl rd 16 shl uint 4 24
+w1 = or or uint 1879048192 uint 12 or shl uint 2 8 shl uint 6 20
+w2 = or uint 278016 rd
+if eq mode 2
+w2 = or uint 343552 rd
+end
+sp_emit w0 w1 w2 uint 0x000fe400
+end
+end
+sp_emit or or uint 30736 shl uint 48 16 shl uint 48 24 uint 4294967295 uint 134209791 uint 0x000fec00
+sp_emit or uint 29196 shl uint 48 24 uint 255 or uint 66060400 shl uint 4 12 uint 0x000fea00
+here = div get sp_len 0 4
+d = uint and sub sub loop_pc here 1 4294967295
+bw1 = or shl shr d 6 2 uint 4026531840
+sp_emit or uint 2375 shl and d 63 18 bw1 uint 58982399 uint 0x000fea00
+note Store R16 (Tensor Core acc) and R48 (counter) to out_va (R50:R51) via STG.E (gkstg: w0=31110|50<<24, w1=reg|off<<8, w2=202381572)
+outva = add VA_COMP get cinfo 27
+sp_emit or uint 30722 shl uint 50 16 uint and outva 4294967295 uint 3840 uint 0x000fe200
+sp_emit or uint 30722 shl uint 51 16 uint shr outva 32 uint 3840 uint 0x000fec00
+sp_emit or uint 31110 shl uint 50 24 uint 16 uint 202381572 uint 0x000fe200
+sp_emit or uint 31110 shl uint 50 24 or uint 48 shl uint 4 8 uint 202381572 uint 0x000fea00
+sp_emit uint 31053 uint 0 uint 58720256 uint 0x000fea00
+sp_emit uint 16546119 uint 4294967292 uint 58982399 uint 1032192
+end
+
+fn pb_w w uint to void
+n = get pb_cnt 0
+put pb_u32 n w
+put pb_cnt 0 add n 1
+end
+
+fn pb_mth subc uint mth uint cnt uint to void
+pb_w or or or uint 536870912 shl cnt 16 shl subc 13 shr mth 2
+end
+
+fn pb_dma va ulong cnt uint to void
+pb_mth 1 392 2
+pb_w uint shr va 32
+pb_w uint and va 4294967295
+pb_mth 1 384 2
+pb_w mul cnt 4
+pb_w 1
+pb_mth 1 432 1
+pb_w 65
+pb_w or uint 1610621037 shl cnt 16
+end
+
+fn pb_rel va ulong val uint to void
+pb_mth 0 92 5
+pb_w uint and va 4294967295
+pb_w uint shr va 32
+pb_w val
+pb_w 0
+pb_w 1048577
+end
+
+fn pflop_build_qmd gp_idx ulong to void
+qva = add VA_COMP get cinfo 24
+cbva = add VA_COMP get cinfo 25
+codva = add VA_COMP add get cinfo 26 mul gp_idx 4096
+scrva = add qva 16384
+for i ulong 96
+put qmd0 i 0
+put qmd1 i 0
+end
+for i ulong 224
+put cb0 i 0
+end
+put cb0 0 641859584
+put cb0 1 3
+put cb0 48 2499697920
+put cb0 49 3893478299
+put cb0 62 1048575
+put cb0 64 536870912
+put cb0 65 3
+put cb0 66 570425344
+put cb0 67 3
+put cb0 68 uint shr cbva 32
+put cb0 69 uint and cbva 4294967295
+put cb0 70 604045312
+put cb0 71 3
+put cb0 80 1
+put cb0 82 67158016
+put cb0 83 2
+put cb0 91 1024
+put cb0 180 48
+put cb0 216 64
+put cb0 217 1
+put cb0 218 1
+put cb0 220 1
+put cb0 221 1
+put cb0 222 1
+put cb0 223 16776640
+put qmd0 4 8388610
+put qmd0 10 2293760
+put qmd0 12 uint and shr add qva 4096 8 4294967295
+put qmd0 14 5243392
+put qmd0 34 65537
+put qmd0 35 2049
+put qmd1 4 20905984
+put qmd1 9 3
+put qmd1 10 1638400
+put qmd1 12 uint and shr qva 8 4294967295
+put qmd1 14 793772964
+put qmd1 15 uint and add qva 8192 4294967295
+put qmd1 16 uint shr add qva 8192 32
+put qmd1 17 6
+put qmd1 19 2172715008
+put qmd1 20 56
+put qmd1 22 67108864
+put qmd1 32 uint and shr codva 4 4294967295
+put qmd1 33 or uint and shr codva 36 2097151 20971520
+put qmd1 34 65792
+put qmd1 35 147457
+put qmd1 36 78923784
+put qmd1 39 48
+put qmd1 40 1
+put qmd1 41 1
+put qmd1 42 uint and shr cbva 6 4294967295
+put qmd1 43 or uint and shr cbva 38 524287 33554432
+put qmd1 44 uint and shr scrva 6 4294967295
+put qmd1 45 or uint and shr scrva 38 524287 75497472
+put qmd1 52 uint and shr add cbva 768 6 4294967295
+put qmd1 53 or uint and shr add cbva 768 38 524287 8388608
+put qmd1 56 uint and shr scrva 6 4294967295
+put qmd1 57 or uint and shr scrva 38 524287 2147483648
+put qmd1 58 271581201
+put qmd1 59 uint and shr codva 8 4294967295
+end
+
+fn pflop_build_pb to void
+qva = add VA_COMP get cinfo 24
+cbva = add VA_COMP get cinfo 25
+mva = add VA_COMP get cinfo 23
+put pb_cnt 0 0
+pb_w 536944737
+pb_w uint get cinfo 13
+pb_w 536944786
+pb_w 1
+pb_w 536944808
+pb_w 15
+pb_w 536946013
+pb_w 3
+pb_w 536946014
+pb_w 536870912
+pb_w 536946015
+pb_w 1048575
+pb_w 536946007
+pb_w 3
+pb_w 536946008
+pb_w 570425344
+pb_w 536946009
+pb_w 0
+pb_dma cbva 224
+for i ulong 224
+pb_w get cb0 i
+end
+pb_mth 1 792 98
+pb_w or uint 1073741824 uint and shr qva 40 511
+pb_w uint and shr qva 8 4294967295
+for i ulong 96
+pb_w get qmd0 i
+end
+pb_dma add qva 8192 1
+pb_w 1
+pb_mth 1 792 98
+pb_w or uint 1073741824 uint and shr add qva 4096 40 511
+pb_w uint and shr add qva 4096 8 4294967295
+for i ulong 96
+pb_w get qmd1 i
+end
+pb_rel mva 1145324612
+pb_mth 0 40 4
+pb_w 0
+pb_w 0
+pb_w 0
+pb_w 2147483648
+pb_rel add mva 16 1179010630
+end
+
+fn upload_code_pb gp_idx ulong to void
+bcod = add get cinfo 26 mul gp_idx 4096
+nwords = get sp_len 0
+for i ulong nwords bound 512
+c_w32 add bcod mul i 4 ulong get sp_cod i
+end
+cpufence
+pflop_build_qmd gp_idx
+pflop_build_pb
+pb2 = add get cinfo 22 mul gp_idx 4096
+pcnt = get pb_cnt 0
+for i ulong pcnt bound 2048
+c_w32 add pb2 mul i 4 ulong get pb_u32 i
+end
+c_w32 add get cinfo 24 8192 0
+c_w32 get cinfo 27 0
+c_w32 add get cinfo 27 4 0xdeadbeef
+c_w32 get cinfo 23 0
+c_w32 add get cinfo 23 16 0
+cpufence
+gpe = or or add VA_COMP pb2 shl pcnt 42 ulong 2199023255552
+c_w64 add get cinfo 21 mul gp_idx 8 gpe
+cpufence
+end
+
+fn run_one_kernel mode ulong iters uint gp_idx ulong to int
+sp_build_omma_kernel mode iters
+upload_code_pb gp_idx
+t0 = monons
+c_w32 add get cinfo 21 8332 add gp_idx 1
+cpufence
+bar_w32 OFF_DOORBELL get cinfo 16
+cpufence
+got = ulong 0
+for p ulong 200000000
+got = c_r32 add get cinfo 23 16
+if eq got 1179010630
+break
+end
+if gt sub monons t0 long 5000000000
+break
+end
+cpurelax
+end
+dt = ulong sub monons t0
+if eq dt 0
+dt = 1
+end
+if ne got 1179010630
+ostr mc_r3f
+ohex32 got
+ostr mc_flt
+ohex32 bar_r32 OFF_FAULT
+ostr m_nl
+oflush
+ret fail 72 long mode
+end
+per_iter = ulong 201326592
+if eq mode 2
+per_iter = ulong 402653184
+end
+if eq mode 0
+per_iter = ulong 0
+end
+tf100 = div mul per_iter ulong iters mul dt 10
+ostr mc_r3
+odec mode
+ostr mc_r3ns
+odec dt
+ostr mc_r3tf
+odec tf100
+ostr mc_r3d
+ohex32 c_r32 get cinfo 27
+ostr mc_flt
+ohex32 c_r32 add get cinfo 24 8192
+ostr m_nl
+oflush
+ret 0
+end
+
+fn step_run_pflop_tensor to int
+rc = run_one_kernel 0 1 1
+if ne rc 0
+ret rc
+end
+rc = run_one_kernel 1 65536 2
+if ne rc 0
+ret rc
+end
+ret run_one_kernel 2 65536 3
+end
+
+fn step_run_high_probe to int
+note Prove multi-PD0 5-level GMMU + 64-bit SMMUv3 all the way to the very last 4 KiB page of the pool
+orig_out = get cinfo 27
+hi_off = sub get g_comp 0 4096
+put cinfo 27 hi_off
+rc = run_one_kernel 2 65536 4
+d0 = c_r32 hi_off
+d1 = c_r32 add hi_off 4
+flt = c_r32 add get cinfo 24 8192
+hflt = bar_r32 OFF_FAULT
+put cinfo 27 orig_out
+bad = false
+if ne rc 0
+bad = true
+end
+if ne d0 0x4a2000a0
+bad = true
+end
+if ne d1 0xffffffff
+bad = true
+end
+if ne hflt 0
+bad = true
+end
+hi_va = add VA_COMP hi_off
+if bad
+ostr mc_hifl
+ohex64 hi_va
+ostr mc_hid0
+ohex32 d0
+ostr mc_hid1
+ohex32 d1
+ostr mc_flt
+ohex32 hflt
+ostr m_nl
+oflush
+ret fail 73 long d0
+end
+ostr mc_hiok
+ohex64 hi_va
+ostr mc_hid0
+ohex32 d0
+ostr mc_hid1
+ohex32 d1
+ostr mc_flt
+ohex32 hflt
+ostr m_nl
+oflush
+ret 0
+end
+
+fn run_selftest to int
+note Zero-hardware CPU self-test of 64-bit IOVA_COMP=0x1000000000 multi-GiB 5-level GMMU math
+if ne IOVA_COMP 0x1000000000
+ostr mc_stfl
+odec 1
+ostr m_nl
+oflush
+ret 1
+end
+if ne IOVA_COMP VA_COMP
+ostr mc_stfl
+odec 2
+ostr m_nl
+oflush
+ret 2
+end
+hi_pa = add IOVA_COMP sub SZ_COMP_MAX 4096
+if ne hi_pa 0x1ffffff000
+ostr mc_stfl
+odec 3
+ostr m_nl
+oflush
+ret 3
+end
+if not s0_paok IOVA_COMP 4096
+ostr mc_stfl
+odec 4
+ostr m_nl
+oflush
+ret 4
+end
+if not s0_paok hi_pa 4096
+ostr mc_stfl
+odec 5
+ostr m_nl
+oflush
+ret 5
+end
+pde_lo = agpu_gmmu 2 IOVA_COMP 2
+if ge pde_lo 1000000
+if lt pde_lo 1000100
+ostr mc_stfl
+odec 6
+ostr m_nl
+oflush
+ret 6
+end
+end
+pte_hi = agpu_gmmu 3 hi_pa 1
+if ne and pte_hi not ulong 4095 hi_pa
+ostr mc_stfl
+odec 7
+ostr m_nl
+oflush
+ret 7
+end
+w0 = agpu_gmmu 4 IOVA_COMP 0
+w1 = agpu_gmmu 4 IOVA_COMP 1
+if or ne w0 0x10000002 ne w1 0
+ostr mc_stfl
+odec 8
+ostr m_nl
+oflush
+ret 8
+end
+note Verify VA index decomposition at 64 GiB base and 128 GiB - 4 KiB top (PD1 slots 128..255)
+if or ne agpu_gmmu 1 3 IOVA_COMP 128 ne agpu_gmmu 1 3 hi_pa 255
+ostr mc_stfl
+odec 9
+ostr m_nl
+oflush
+ret 9
+end
+if or ne agpu_gmmu 1 4 hi_pa 255 ne agpu_gmmu 1 6 hi_pa 511
+ostr mc_stfl
+odec 10
+ostr m_nl
+oflush
+ret 10
+end
+for k ulong 5
+put rplv k add IOVA_COMP mul k 4096
+end
+put rplv 5 1
+if ne agpu_rpdes 0
+ostr mc_stfl
+odec 11
+ostr m_nl
+oflush
+ret 11
+end
+note 3 Negative controls: pa=0, unaligned pa, and pa >= 2^52 MUST fail closed
+if s0_paok 0 4096
+ostr mc_stfl
+odec 12
+ostr m_nl
+oflush
+ret 12
+end
+if s0_paok add IOVA_COMP 1 4096
+ostr mc_stfl
+odec 13
+ostr m_nl
+oflush
+ret 13
+end
+if s0_paok 4503599627370496 4096
+ostr mc_stfl
+odec 14
+ostr m_nl
+oflush
+ret 14
+end
+note Verify 64-bit root_io split into 32-bit PDB lo/hi words passes mapset width=4 without trap 3
+th = mapnew neg int 1 0 4096 3 34
+if le th 0
+ostr mc_stfl
+odec 15
+ostr m_nl
+oflush
+ret 15
+end
+r_lo = mapset th 0 4 or and IOVA_COMP 0xfffff000 3
+r_hi = mapset th 4 4 shr IOVA_COMP 32
+g_lo = mapget th 0 4
+g_hi = mapget th 4 4
+td = mapdrop th
+if or ne g_lo 3 ne g_hi 16
+ostr mc_stfl
+odec 16
+ostr m_nl
+oflush
+ret 16
+end
+ostr mc_stpk
+oflush
+ret 0
+end
+
+fn parse_dec_arg alen ulong to long
+if or eq alen 0 gt alen 4
+ret neg long 1
+end
+v = ulong 0
+for i ulong alen bound 4
+c = ulong get abuf i
+if or lt c 48 gt c 57
+ret neg long 1
+end
+v = add mul v 10 sub c 48
+end
+ret long v
+end
+
+fn parse_cli to int
+note Default: 64 GiB (exact omc mapnew single-handle ceiling) at IOVA=0x1000000000, hold=0
+put g_comp 0 SZ_COMP_DEF
+put g_comp 1 div SZ_COMP_DEF 2097152
+put g_comp 2 0
+put g_comp 3 64
+na = ulong argcnt
+if le na 1
+ret 0
+end
+r1 = argread 1 abuf 0 64
+if le r1 0
+ostr mc_badg
+oflush
+ret 22
+end
+c0 = ulong get abuf 0
+if eq c0 115
+ret 99
+end
+if or eq c0 45 eq c0 104
+put g_comp 2 1
+ret 0
+end
+dv = parse_dec_arg ulong r1
+if or lt dv 0 gt dv 64
+ostr mc_badg
+oflush
+ret 22
+end
+if eq dv 0
+put g_comp 0 SZ_COMP_64M
+put g_comp 1 32
+put g_comp 3 0
+else
+put g_comp 0 mul ulong dv 1073741824
+put g_comp 1 mul ulong dv 512
+put g_comp 3 ulong dv
+end
+if gt na 2
+r2 = argread 2 abuf 0 64
+if gt r2 0
+c2 = ulong get abuf 0
+if or eq c2 45 eq c2 104
+put g_comp 2 1
+end
+end
+end
+ret 0
+end
+
+fn step_hold_loop to void
+u = unlink p_stop 0 len p_stop
+ostr mc_hld1
+odec ulong getpid
+ostr mc_hld2
+ohex64 IOVA_COMP
+ostr mc_hld3
+odec get g_comp 3
+ostr mc_hld4
+odec get g_comp 0
+ostr mc_hld5
+rfd = int fopen p_rdy 0 len p_rdy 577 420
+if ge rfd 0
+rw = write rfd obuf 0 get olen 0
+rc = fclose rfd
+end
+oflush
+while true bound 9223372036854775807
+w = sleepns long 250000000
+sfd = int fopen p_stop 0 len p_stop 0 0
+if ge sfd 0
+sc = fclose sfd
+u2 = unlink p_stop 0 len p_stop
+ostr mc_hlds
+oflush
+break
+end
+end
+end
+
+fn main to int
+prc = parse_cli
+if eq prc 99
+ret run_selftest
+end
+if ne prc 0
+ret prc
+end
+for i ulong 4
+put fds i neg int 1
+end
+for i ulong 9
+put efds i neg int 1
+end
+for i ulong 8
+put mh i 0
+end
+ostr mc_hdr
+oflush
+rc = step_vfio_open
+if ne rc 0
+cleanup
+ret rc
+end
+rc = step_dma_and_flush
+if ne rc 0
+cleanup
+ret rc
+end
+rc = step_parse_bundle
+if ne rc 0
+cleanup
+ret rc
+end
+rc = step_build_arena
+if ne rc 0
+cleanup
+ret rc
+end
+rc = step_sec2_boot
+if ne rc 0
+cleanup
+ret rc
+end
+rc = step_gsp_handshake
+if ne rc 0
+cleanup
+ret rc
+end
+rc = step_stagec_facts
+if ne rc 0
+step_gsp_unload
+cleanup
+ret rc
+end
+rc = step_build_gmmu
+if ne rc 0
+step_gsp_unload
+cleanup
+ret rc
+end
+rc = step_stagec_channel
+if ne rc 0
+step_gsp_unload
+cleanup
+ret rc
+end
+rc = step_run_m16
+if ne rc 0
+step_gsp_unload
+cleanup
+ret rc
+end
+rc = step_run_pflop_tensor
+if ne rc 0
+step_gsp_unload
+cleanup
+ret rc
+end
+rc = step_run_high_probe
+if ne rc 0
+step_gsp_unload
+cleanup
+ret rc
+end
+ostr mc_pass
+oflush
+if eq get g_comp 2 1
+step_hold_loop
+end
+step_gsp_unload
+cleanup
+ret 0
+end
