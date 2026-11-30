@@ -65,6 +65,7 @@ text mc_hld4 " bytes="
 text mc_hld5 " stop_file=/tmp/omega_vfio_stop\n"
 text mc_hlds "OMEGA_VFIO_HOLDER_STOPPING: unloading GSP and releasing VFIO\n"
 text mc_stpk "OMEGA_VFIO_MULTIGIB_SELFTEST: PASS iova=0x0000001000000000 hi_va=0x0000001ffffff000 pd0s=128 neg_ctrls=3/3\n"
+text mc_pstpk "OMEGA_VFIO_PERSIST_SELFTEST: PASS buf_mib=4 chunks=8 words=1048576 neg_ctrls=7/7\n"
 text mc_stfl "OMEGA_VFIO_MULTIGIB_SELFTEST: FAIL step="
 text mc_badg "OMEGA_VFIO_CLI: FAIL invalid GiB arg (expected 0..64, selftest, or --hold)\n"
 
@@ -151,6 +152,17 @@ text p_rshm "/tmp/omega_vfio_reflex.shm"
 text p_kshm "/tmp/omega_vfio_kern.shm"
 global krn_cb0 uint 256
 global krn_cfg ulong 8
+const KRN_OP_LAUNCH       ulong 0
+const KRN_OP_PERSIST_INFO ulong 1
+const KRN_OP_PERSIST_UP   ulong 2
+const KRN_OP_PERSIST_DN   ulong 3
+const KRN_OP_PERSIST_ZERO ulong 4
+const KRN_OP_PERSIST_RUN  ulong 5
+const SZ_PERSIST_256M     ulong 268435456
+const SZ_PERSIST_16M      ulong 16777216
+const SZ_PERSIST_CHUNK    ulong 524288
+note krn_pbuf: 0=p_op, 1=p_off, 2=p_len, 3=p_va, 4=p_cap, 5=launch_va, 6=launch_len
+global krn_pbuf ulong 8
 text mc_rfx1 "OMEGA_VFIO_REFLEX_10KHZ: MICROKERNEL_SASS_PASS ticks="
 text mc_rfx2 " min_ns="
 text mc_rfx3 " p50_ns="
@@ -2723,6 +2735,38 @@ put cused 0 add u sz_a
 ret u
 end
 
+fn krn_alloc_persist to int
+psz = ulong 0
+if ge get g_comp 0 1073741824
+psz = SZ_PERSIST_256M
+else
+if ge get g_comp 0 SZ_COMP_64M
+psz = SZ_PERSIST_16M
+end
+end
+put cinfo 43 0
+put cinfo 44 0
+put krn_pbuf 3 0
+put krn_pbuf 4 0
+put krn_pbuf 5 0
+put krn_pbuf 6 0
+if eq psz 0
+ret 0
+end
+poff = c_take psz 65536
+if eq poff 0
+ret neg int 12
+end
+put cinfo 43 poff
+put cinfo 44 psz
+pva = add VA_COMP poff
+put krn_pbuf 3 pva
+put krn_pbuf 4 psz
+put krn_pbuf 5 pva
+put krn_pbuf 6 psz
+ret 0
+end
+
 fn rma_zero to void
 for i ulong 64
 put rma i 0
@@ -3106,6 +3150,9 @@ put cinfo 40 c_take 4096 4096
 put cinfo 41 c_take 524288 4096
 put cinfo 42 c_take 524288 4096
 if or eq get cinfo 27 0 eq get cinfo 42 0
+ret fail 64 neg long 12
+end
+if ne krn_alloc_persist 0
 ret fail 64 neg long 12
 end
 ret tlb_invalidate add IOVA_COMP get cinfo 20
@@ -4126,7 +4173,13 @@ put krn_cb0 224 uint and in_va 4294967295
 put krn_cb0 225 uint shr in_va 32
 put krn_cb0 226 uint and out_va 4294967295
 put krn_cb0 227 uint shr out_va 32
+pva = get krn_pbuf 5
+plen = get krn_pbuf 6
+put krn_cb0 228 uint and pva 4294967295
+put krn_cb0 229 uint shr pva 32
 put krn_cb0 230 uint nth
+put krn_cb0 232 uint and plen 4294967295
+put krn_cb0 233 uint shr plen 32
 end
 
 fn krn_fill_qmd qva ulong cbva ulong codva ulong to void
@@ -4319,21 +4372,156 @@ krn_fill_pb qva cbva add VA_COMP get cinfo 40 want
 ret want
 end
 
+fn krn_persist_valid op ulong off ulong plen ulong cap ulong to bool
+if eq op KRN_OP_PERSIST_INFO
+ret true
+end
+if eq op KRN_OP_LAUNCH
+ret true
+end
+if gt op KRN_OP_PERSIST_RUN
+ret false
+end
+if eq cap 0
+ret false
+end
+if or ne and off 63 0 ne and plen 3 0
+ret false
+end
+if gt off cap
+ret false
+end
+rem_b = sub cap off
+if gt plen rem_b
+ret false
+end
+if or eq op KRN_OP_PERSIST_UP eq op KRN_OP_PERSIST_DN
+if or eq plen 0 gt plen SZ_PERSIST_CHUNK
+ret false
+end
+end
+if eq op KRN_OP_PERSIST_ZERO
+if eq plen 0
+ret false
+end
+end
+ret true
+end
+
+fn krn_persist_up ksh long off ulong plen ulong to long
+t0 = monons
+base = add get cinfo 43 off
+nw = div plen 4
+for i ulong nw bound 131072
+o = mul i 4
+v = mapget ksh add 65536 o 4
+c_w32 add base o v
+end
+cpufence
+dt = sub monons t0
+if le dt 0
+ret long 1
+end
+ret dt
+end
+
+fn krn_persist_dn ksh long off ulong plen ulong to long
+t0 = monons
+base = add get cinfo 43 off
+nw = div plen 4
+for i ulong nw bound 131072
+o = mul i 4
+v = c_r32 add base o
+rk = mapset ksh add 589824 o 4 v
+end
+cpufence
+dt = sub monons t0
+if le dt 0
+ret long 1
+end
+ret dt
+end
+
+fn krn_persist_zero off ulong plen ulong to long
+t0 = monons
+base = add get cinfo 43 off
+nw = div plen 4
+for i ulong nw bound 67108864
+c_w32 add base mul i 4 0
+end
+cpufence
+dt = sub monons t0
+if le dt 0
+ret long 1
+end
+ret dt
+end
+
+fn krn_reply ksh long req ulong dt ulong st ulong flt ulong to void
+rk = mapset ksh 72 8 dt
+rk = mapset ksh 80 8 st
+rk = mapset ksh 88 8 flt
+cpufence
+rk = mapset ksh 16 8 req
+cpufence
+end
+
+fn krn_fire_persist ksh long req ulong pop ulong to bool
+poff = mapget ksh 104 8
+plen = mapget ksh 112 8
+cap = get cinfo 44
+if eq pop KRN_OP_PERSIST_INFO
+rk = mapset ksh 120 8 get krn_pbuf 3
+rk = mapset ksh 128 8 cap
+krn_reply ksh req 1 0 0
+ret true
+end
+if not krn_persist_valid pop poff plen cap
+krn_reply ksh req 0 22 0
+ret true
+end
+if eq pop KRN_OP_PERSIST_UP
+dt = krn_persist_up ksh poff plen
+krn_reply ksh req ulong dt 0 0
+ret true
+end
+if eq pop KRN_OP_PERSIST_DN
+dt = krn_persist_dn ksh poff plen
+krn_reply ksh req ulong dt 0 0
+ret true
+end
+if eq pop KRN_OP_PERSIST_ZERO
+dt = krn_persist_zero poff plen
+krn_reply ksh req ulong dt 0 0
+ret true
+end
+if eq pop KRN_OP_PERSIST_RUN
+put krn_pbuf 5 add get krn_pbuf 3 poff
+if gt plen 0
+put krn_pbuf 6 plen
+else
+put krn_pbuf 6 sub cap poff
+end
+else
+put krn_pbuf 5 get krn_pbuf 3
+put krn_pbuf 6 cap
+end
+ret false
+end
+
 fn krn_fire_qmd ksh long req ulong to void
+pop = mapget ksh 96 8
+if krn_fire_persist ksh req pop
+ret
+end
 put krn_cfg 0 mapget ksh 24 8
 put krn_cfg 1 mapget ksh 32 8
 put krn_cfg 2 mapget ksh 40 8
 put krn_cfg 3 mapget ksh 48 8
 put krn_cfg 4 mapget ksh 56 8
 put krn_cfg 5 mapget ksh 64 8
-rk = long 0
 if not krn_valid
-rk = mapset ksh 72 8 0
-rk = mapset ksh 80 8 22
-rk = mapset ksh 88 8 0
-cpufence
-rk = mapset ksh 16 8 req
-cpufence
+krn_reply ksh req 0 22 0
 ret
 end
 want = krn_prep_hw req
@@ -4353,12 +4541,7 @@ st = ulong 72
 end
 krn_copy_out ksh
 end
-rk = mapset ksh 72 8 ulong dt
-rk = mapset ksh 80 8 st
-rk = mapset ksh 88 8 flt
-cpufence
-rk = mapset ksh 16 8 req
-cpufence
+krn_reply ksh req ulong dt st flt
 end
 
 fn krn_selftest to int
@@ -4413,6 +4596,160 @@ ostr m_nl
 oflush
 ret 19
 end
+ret krn_persist_selftest
+end
+
+fn krn_persist_selftest_bounds to int
+cap = ulong 4194304
+if not krn_persist_valid KRN_OP_PERSIST_INFO 0 0 0
+ret 20
+end
+if not krn_persist_valid KRN_OP_PERSIST_UP 0 524288 cap
+ret 20
+end
+if not krn_persist_valid KRN_OP_PERSIST_DN 3670016 524288 cap
+ret 20
+end
+if not krn_persist_valid KRN_OP_PERSIST_ZERO 0 cap cap
+ret 20
+end
+if not krn_persist_valid KRN_OP_PERSIST_RUN 64 4096 cap
+ret 20
+end
+if krn_persist_valid 6 0 64 cap
+ret 21
+end
+if krn_persist_valid KRN_OP_PERSIST_UP 4 64 cap
+ret 21
+end
+if krn_persist_valid KRN_OP_PERSIST_UP 0 6 cap
+ret 21
+end
+if krn_persist_valid KRN_OP_PERSIST_UP 0 524292 cap
+ret 21
+end
+if krn_persist_valid KRN_OP_PERSIST_UP 4194240 128 cap
+ret 21
+end
+if krn_persist_valid KRN_OP_PERSIST_UP 18446744073709551552 128 cap
+ret 21
+end
+if krn_persist_valid KRN_OP_PERSIST_ZERO 0 0 cap
+ret 21
+end
+put krn_pbuf 5 add IOVA_COMP 8388608
+put krn_pbuf 6 268435456
+krn_fill_cb IOVA_COMP add IOVA_COMP 65536 add IOVA_COMP 131072
+if or ne get krn_cb0 228 8388608 ne get krn_cb0 229 16
+ret 22
+end
+if or ne get krn_cb0 232 268435456 ne get krn_cb0 233 0
+ret 22
+end
+ret 0
+end
+
+fn krn_persist_selftest_loop ksh long to int
+rk = mapset ksh 96 8 KRN_OP_PERSIST_INFO
+rk = mapset ksh 104 8 0
+rk = mapset ksh 112 8 0
+krn_fire_qmd ksh 1
+if or ne mapget ksh 80 8 0 ne mapget ksh 128 8 4194304
+ret 23
+end
+rk = mapset ksh 96 8 KRN_OP_PERSIST_ZERO
+rk = mapset ksh 104 8 0
+rk = mapset ksh 112 8 4194304
+krn_fire_qmd ksh 2
+if ne mapget ksh 80 8 0
+ret 24
+end
+for c ulong 8
+off = mul c 524288
+for i ulong 131072
+v = and xor mul add mul c 131072 i 2654435761 305419896 4294967295
+rk = mapset ksh add 65536 mul i 4 4 v
+end
+rk = mapset ksh 96 8 KRN_OP_PERSIST_UP
+rk = mapset ksh 104 8 off
+rk = mapset ksh 112 8 524288
+krn_fire_qmd ksh add 10 c
+if ne mapget ksh 80 8 0
+ret 25
+end
+end
+for c ulong 8
+off = mul c 524288
+rk = mapset ksh 96 8 KRN_OP_PERSIST_DN
+rk = mapset ksh 104 8 off
+rk = mapset ksh 112 8 524288
+krn_fire_qmd ksh add 20 c
+if ne mapget ksh 80 8 0
+ret 26
+end
+for i ulong 131072
+want = and xor mul add mul c 131072 i 2654435761 305419896 4294967295
+got = mapget ksh add 589824 mul i 4 4
+if ne got want
+ret 27
+end
+end
+end
+rk = mapset ksh 96 8 KRN_OP_PERSIST_UP
+rk = mapset ksh 104 8 4194304
+rk = mapset ksh 112 8 64
+krn_fire_qmd ksh 30
+if ne mapget ksh 80 8 22
+ret 28
+end
+ret 0
+end
+
+fn krn_persist_selftest to int
+rc = krn_persist_selftest_bounds
+if ne rc 0
+ostr mc_stfl
+odec ulong rc
+ostr m_nl
+oflush
+ret rc
+end
+pm = mapnew neg int 1 0 4194304 3 34
+ksh = mapnew neg int 1 0 SZ_KSHM 3 34
+if or le pm 0 le ksh 0
+ostr mc_stfl
+odec 23
+ostr m_nl
+oflush
+ret 23
+end
+old_mh5 = get mh 5
+put mh 5 pm
+put cinfo 43 0
+put cinfo 44 4194304
+put krn_pbuf 3 VA_COMP
+put krn_pbuf 4 4194304
+put krn_pbuf 5 VA_COMP
+put krn_pbuf 6 4194304
+rc = krn_persist_selftest_loop ksh
+put mh 5 old_mh5
+put cinfo 43 0
+put cinfo 44 0
+put krn_pbuf 3 0
+put krn_pbuf 4 0
+put krn_pbuf 5 0
+put krn_pbuf 6 0
+d1 = mapdrop ksh
+d2 = mapdrop pm
+if ne rc 0
+ostr mc_stfl
+odec ulong rc
+ostr m_nl
+oflush
+ret rc
+end
+ostr mc_pstpk
+oflush
 ret 0
 end
 
@@ -4429,6 +4766,11 @@ r1 = mapset ksh 16 8 0
 r2 = mapset ksh 72 8 0
 r3 = mapset ksh 80 8 0
 r4 = mapset ksh 88 8 0
+r4 = mapset ksh 96 8 0
+r4 = mapset ksh 104 8 0
+r4 = mapset ksh 112 8 0
+r4 = mapset ksh 120 8 get krn_pbuf 3
+r4 = mapset ksh 128 8 get cinfo 44
 cpufence
 r5 = mapset ksh 0 8 KRN_MAGIC
 cpufence

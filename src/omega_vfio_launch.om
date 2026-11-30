@@ -6,8 +6,17 @@ note with ZERO ioctl, ZERO /dev/vfio/20 close, ZERO C, ZERO CUDA, ZERO Python.
 
 const KRN_MAGIC ulong 5714301938159472177
 const SZ_KSHM   ulong 2097152
+const KRN_OP_LAUNCH       ulong 0
+const KRN_OP_PERSIST_INFO ulong 1
+const KRN_OP_PERSIST_UP   ulong 2
+const KRN_OP_PERSIST_DN   ulong 3
+const KRN_OP_PERSIST_ZERO ulong 4
+const KRN_OP_PERSIST_RUN  ulong 5
+const SZ_PERSIST_CHUNK    ulong 524288
 
 global codebuf uchar 32768
+global iobuf   uchar 524288
+global pres    ulong 4
 global pathbuf uchar 256
 global argb    uchar 64
 global lats    ulong 64
@@ -17,9 +26,24 @@ global lres    ulong 4
 global gcfg    ulong 8
 
 text p_kshm  "/tmp/omega_vfio_kern.shm"
-text s_use   "usage: omega-vfio-launch selftest | bad-control | axpy-single <sass> <a> <lo> <hi> | axpy-grid <sass> <a> <n> <threads> <reps>\n"
+text s_use   "usage: omega-vfio-launch selftest | bad-control | axpy-single <sass> <a> <lo> <hi> | axpy-grid <sass> <a> <n> <threads> <reps> | persist-info | persist-zero <off> <len> | persist-upload <file> <off> | persist-download <off> <len> <file> | persist-roundtrip <mib> | persist-launch <sass> <a> <n> <threads> <reps> <buf_off> <buf_len>\n"
 text s_noshm "OMEGA_VFIO_LAUNCH: NOT_RUN (no /tmp/omega_vfio_kern.shm or bad magic)\n"
-text s_stpk  "OMEGA_VFIO_LAUNCH_SELFTEST: PASS (grid_1024=1048576 grid_3072=1048576 neg_ctrls=2/2)\n"
+text s_stpk  "OMEGA_VFIO_LAUNCH_SELFTEST: PASS (grid_1024=1048576 grid_3072=1048576 persist_chunks=16 neg_ctrls=4/4)\n"
+text s_pinfo1 "PERSIST_INFO va=0x"
+text s_pinfo2 " cap="
+text s_pinfo3 " mib="
+text s_pzero1 "PERSIST_ZERO off="
+text s_plen   " len="
+text s_pup1   "PERSIST_UPLOAD bytes="
+text s_pdn1   "PERSIST_DOWNLOAD bytes="
+text s_pchk   " chunks="
+text s_poff   " off="
+text s_pfnv   " fnv64=0x"
+text s_prt1   "PERSIST_ROUNDTRIP PASS mib="
+text s_prt2   " bytes="
+text s_prt3   " oob_status=22\n"
+text s_prun1  "PERSIST_LAUNCH sum="
+text s_punsup "OMEGA_VFIO_LAUNCH: NOT_SUPPORTED (running holder has persist_cap=0; restart holder with multi-MB persistent build)\n"
 text s_stfl  "OMEGA_VFIO_LAUNCH_SELFTEST: FAIL step="
 text s_bcpk  "BAD_CONTROL PASS status=22\n"
 text s_bcfl  "BAD_CONTROL FAIL status="
@@ -72,6 +96,18 @@ end
 fn ohex32 v ulong to void
 for i ulong 8
 sh = mul sub 7 i 4
+nib = and shr v sh 15
+if lt nib 10
+oput uchar add nib 48
+else
+oput uchar add sub nib 10 97
+end
+end
+end
+
+fn ohex64 v ulong to void
+for i ulong 16
+sh = mul sub 15 i 4
 nib = and shr v sh 15
 if lt nib 10
 oput uchar add nib 48
@@ -162,7 +198,7 @@ r = mapset ksh add 4096 o 4 w
 end
 end
 
-fn send_and_wait ksh long to long
+fn send_op_and_wait ksh long pop ulong poff ulong plen ulong to long
 cur = mapget ksh 8 8
 nxt = add cur 1
 rk = mapset ksh 24 8 get gcfg 0
@@ -171,6 +207,9 @@ rk = mapset ksh 40 8 get gcfg 2
 rk = mapset ksh 48 8 get gcfg 3
 rk = mapset ksh 56 8 get gcfg 4
 rk = mapset ksh 64 8 get gcfg 5
+rk = mapset ksh 96 8 pop
+rk = mapset ksh 104 8 poff
+rk = mapset ksh 112 8 plen
 cpufence
 rk = mapset ksh 8 8 nxt
 cpufence
@@ -194,8 +233,15 @@ end
 put lres 0 mapget ksh 72 8
 put lres 1 mapget ksh 80 8
 put lres 2 mapget ksh 88 8
+put pres 0 mapget ksh 120 8
+put pres 1 mapget ksh 128 8
 ret long 0
 end
+
+fn send_and_wait ksh long to long
+ret send_op_and_wait ksh KRN_OP_LAUNCH 0 0
+end
+
 
 fn sort_lats n ulong to void
 i = ulong 1
@@ -232,6 +278,34 @@ end
 ret cov
 end
 
+fn persist_chunk_count nbytes ulong to ulong
+if eq nbytes 0
+ret ulong 0
+end
+ret div add nbytes sub SZ_PERSIST_CHUNK 1 SZ_PERSIST_CHUNK
+end
+
+fn persist_range_ok off ulong plen ulong cap ulong to bool
+if or eq cap 0 eq plen 0
+ret false
+end
+if or ne and off 63 0 ne and plen 3 0
+ret false
+end
+if gt off cap
+ret false
+end
+if gt plen sub cap off
+ret false
+end
+ret true
+end
+
+fn fnv_mix h ulong w ulong to ulong
+x = xor h w
+ret mul x 1099511628211
+end
+
 fn do_selftest to int
 if ne check_grid_cov 1048576 1024 1048576
 ostr s_stfl
@@ -257,6 +331,34 @@ odec 3
 ostr s_nl
 oflush
 ret 3
+end
+if ne persist_chunk_count 8388608 16
+ostr s_stfl
+odec 4
+ostr s_nl
+oflush
+ret 4
+end
+if ne persist_chunk_count 524292 2
+ostr s_stfl
+odec 5
+ostr s_nl
+oflush
+ret 5
+end
+if persist_range_ok 4 64 4194304
+ostr s_stfl
+odec 6
+ostr s_nl
+oflush
+ret 6
+end
+if persist_range_ok 4194240 128 4194304
+ostr s_stfl
+odec 7
+ostr s_nl
+oflush
+ret 7
 end
 ostr s_stpk
 oflush
@@ -511,6 +613,517 @@ oflush
 ret 0
 end
 
+fn query_persist_info ksh long to int
+rc = send_op_and_wait ksh KRN_OP_PERSIST_INFO 0 0
+if ne rc 0
+ostr s_fail
+odec 70
+ostr s_nl
+oflush
+ret 70
+end
+if ne get lres 1 0
+ostr s_fail
+odec get lres 1
+ostr s_nl
+oflush
+ret int get lres 1
+end
+if eq get pres 1 0
+ostr s_punsup
+oflush
+ret 4
+end
+ret 0
+end
+
+fn do_persist_info to int
+ksh = open_kshm
+if le ksh 0
+ostr s_noshm
+oflush
+ret 3
+end
+rc = query_persist_info ksh
+md = mapdrop ksh
+if ne rc 0
+ret rc
+end
+ostr s_pinfo1
+ohex64 get pres 0
+ostr s_pinfo2
+odec get pres 1
+ostr s_pinfo3
+odec div get pres 1 1048576
+ostr s_nl
+oflush
+ret 0
+end
+
+fn do_persist_zero to int
+poff = parse_u64 2
+plen = parse_u64 3
+if or lt poff 0 le plen 0
+ostr s_use
+oflush
+ret 2
+end
+ksh = open_kshm
+if le ksh 0
+ostr s_noshm
+oflush
+ret 3
+end
+rc = query_persist_info ksh
+if ne rc 0
+md = mapdrop ksh
+ret rc
+end
+rc2 = send_op_and_wait ksh KRN_OP_PERSIST_ZERO ulong poff ulong plen
+md = mapdrop ksh
+if ne rc2 0
+ostr s_fail
+odec 70
+ostr s_nl
+oflush
+ret 70
+end
+if ne get lres 1 0
+ostr s_fail
+odec get lres 1
+ostr s_nl
+oflush
+ret int get lres 1
+end
+ostr s_pzero1
+odec ulong poff
+ostr s_plen
+odec ulong plen
+ostr s_ns
+odec get lres 0
+ostr s_nl
+oflush
+ret 0
+end
+
+fn stage_iobuf_to_shm ksh long n ulong to ulong
+nw = div n 4
+h = ulong 0
+for i ulong nw bound 131072
+o = mul i 4
+w = ulong get iobuf o
+w = or w shl ulong get iobuf add o 1 8
+w = or w shl ulong get iobuf add o 2 16
+w = or w shl ulong get iobuf add o 3 24
+rk = mapset ksh add 65536 o 4 w
+h = fnv_mix h w
+end
+ret h
+end
+
+fn stage_shm_to_iobuf ksh long n ulong to ulong
+nw = div n 4
+h = ulong 0
+for i ulong nw bound 131072
+o = mul i 4
+w = mapget ksh add 589824 o 4
+put iobuf o uchar and w 255
+put iobuf add o 1 uchar and shr w 8 255
+put iobuf add o 2 uchar and shr w 16 255
+put iobuf add o 3 uchar and shr w 24 255
+h = fnv_mix h w
+end
+ret h
+end
+
+fn read_padded_chunk fd int to ulong
+got = ulong 0
+while lt got SZ_PERSIST_CHUNK bound 1024
+k = read fd iobuf got sub SZ_PERSIST_CHUNK got
+if le k 0
+break
+end
+got = add got ulong k
+end
+if eq got 0
+ret ulong 0
+end
+rem4 = and got 3
+if ne rem4 0
+pad = sub 4 rem4
+for j ulong pad bound 4
+put iobuf add got j 0
+end
+got = add got pad
+end
+ret got
+end
+
+fn upload_stream fd int ksh long poff ulong to int
+tot = ulong 0
+chks = ulong 0
+tns = ulong 0
+h = ulong 14695981039346656037
+for step ulong 1024
+got = read_padded_chunk fd
+if eq got 0
+break
+end
+h = fnv_mix h stage_iobuf_to_shm ksh got
+rc2 = send_op_and_wait ksh KRN_OP_PERSIST_UP add poff tot got
+if or ne rc2 0 ne get lres 1 0
+ostr s_fail
+odec 73
+ostr s_nl
+oflush
+ret 73
+end
+tns = add tns get lres 0
+tot = add tot got
+chks = add chks 1
+end
+ostr s_pup1
+odec tot
+ostr s_pchk
+odec chks
+ostr s_poff
+odec poff
+ostr s_pfnv
+ohex64 h
+ostr s_ns
+odec tns
+ostr s_nl
+oflush
+ret 0
+end
+
+fn do_persist_upload to int
+pn = argread 2 pathbuf 0 255
+poff = parse_u64 3
+if or le pn 0 lt poff 0
+ostr s_use
+oflush
+ret 2
+end
+fd = int fopen pathbuf 0 ulong pn 0 0
+if lt fd 0
+ostr s_fail
+odec 10
+ostr s_nl
+oflush
+ret 10
+end
+ksh = open_kshm
+if le ksh 0
+sc = fclose fd
+ostr s_noshm
+oflush
+ret 3
+end
+rc = query_persist_info ksh
+if ne rc 0
+sc = fclose fd
+md = mapdrop ksh
+ret rc
+end
+rc = upload_stream fd ksh ulong poff
+sc = fclose fd
+md = mapdrop ksh
+ret rc
+end
+
+fn download_stream fd int ksh long poff ulong plen ulong to int
+tot = ulong 0
+chks = ulong 0
+tns = ulong 0
+h = ulong 14695981039346656037
+while lt tot plen bound 1024
+want = sub plen tot
+if gt want SZ_PERSIST_CHUNK
+want = SZ_PERSIST_CHUNK
+end
+rc2 = send_op_and_wait ksh KRN_OP_PERSIST_DN add poff tot want
+if or ne rc2 0 ne get lres 1 0
+ostr s_fail
+odec 74
+ostr s_nl
+oflush
+ret 74
+end
+h = fnv_mix h stage_shm_to_iobuf ksh want
+wr = write fd iobuf 0 want
+if ne wr long want
+ostr s_fail
+odec 12
+ostr s_nl
+oflush
+ret 12
+end
+tns = add tns get lres 0
+tot = add tot want
+chks = add chks 1
+end
+ostr s_pdn1
+odec tot
+ostr s_pchk
+odec chks
+ostr s_poff
+odec poff
+ostr s_pfnv
+ohex64 h
+ostr s_ns
+odec tns
+ostr s_nl
+oflush
+ret 0
+end
+
+fn do_persist_download to int
+poff = parse_u64 2
+plen = parse_u64 3
+pn = argread 4 pathbuf 0 255
+if or lt poff 0 le plen 0
+ostr s_use
+oflush
+ret 2
+end
+if le pn 0
+ostr s_use
+oflush
+ret 2
+end
+ksh = open_kshm
+if le ksh 0
+ostr s_noshm
+oflush
+ret 3
+end
+rc = query_persist_info ksh
+if ne rc 0
+md = mapdrop ksh
+ret rc
+end
+fd = int fopen pathbuf 0 ulong pn 577 420
+if lt fd 0
+md = mapdrop ksh
+ostr s_fail
+odec 11
+ostr s_nl
+oflush
+ret 11
+end
+rc = download_stream fd ksh ulong poff ulong plen
+sc = fclose fd
+md = mapdrop ksh
+ret rc
+end
+
+fn rt_upload_chunks ksh long nch ulong to int
+for c ulong nch bound 128
+off = mul c SZ_PERSIST_CHUNK
+for i ulong 131072
+v = and xor mul add mul c 131072 i 2654435761 305419896 4294967295
+rk = mapset ksh add 65536 mul i 4 4 v
+end
+rc2 = send_op_and_wait ksh KRN_OP_PERSIST_UP off SZ_PERSIST_CHUNK
+if or ne rc2 0 ne get lres 1 0
+ret 75
+end
+end
+ret 0
+end
+
+fn rt_verify_chunks ksh long nch ulong to int
+for c ulong nch bound 128
+off = mul c SZ_PERSIST_CHUNK
+rc3 = send_op_and_wait ksh KRN_OP_PERSIST_DN off SZ_PERSIST_CHUNK
+if or ne rc3 0 ne get lres 1 0
+ret 76
+end
+for i ulong 131072
+want = and xor mul add mul c 131072 i 2654435761 305419896 4294967295
+got = mapget ksh add 589824 mul i 4 4
+if ne got want
+ret 77
+end
+end
+end
+ret 0
+end
+
+fn do_persist_roundtrip to int
+mib = parse_u64 2
+if or le mib 0 gt mib 64
+ostr s_use
+oflush
+ret 2
+end
+ksh = open_kshm
+if le ksh 0
+ostr s_noshm
+oflush
+ret 3
+end
+rc = query_persist_info ksh
+if ne rc 0
+md = mapdrop ksh
+ret rc
+end
+cap = get pres 1
+nbytes = mul ulong mib 1048576
+if gt nbytes cap
+md = mapdrop ksh
+ostr s_fail
+odec 22
+ostr s_nl
+oflush
+ret 22
+end
+nch = mul ulong mib 2
+rc = rt_upload_chunks ksh nch
+if ne rc 0
+md = mapdrop ksh
+ostr s_fail
+odec ulong rc
+ostr s_nl
+oflush
+ret rc
+end
+rc = rt_verify_chunks ksh nch
+if ne rc 0
+md = mapdrop ksh
+ostr s_fail
+odec ulong rc
+ostr s_nl
+oflush
+ret rc
+end
+rc4 = send_op_and_wait ksh KRN_OP_PERSIST_UP cap 64
+md = mapdrop ksh
+if or ne rc4 0 ne get lres 1 22
+ostr s_fail
+odec 78
+ostr s_nl
+oflush
+ret 78
+end
+ostr s_prt1
+odec ulong mib
+ostr s_prt2
+odec nbytes
+ostr s_prt3
+oflush
+ret 0
+end
+
+fn persist_run_loop ksh long nth ulong reps ulong poff ulong plen ulong to int
+fsum = ulong 0
+mtrap = ulong 0
+flt = ulong 0
+for r ulong reps bound 64
+rc2 = send_op_and_wait ksh KRN_OP_PERSIST_RUN poff plen
+if or ne rc2 0 ne get lres 1 0
+ostr s_fail
+odec 71
+ostr s_nl
+oflush
+ret 71
+end
+put lats r get lres 0
+flt = or flt get lres 2
+sum_grid_out ksh nth
+if eq r 0
+fsum = get lres 3
+mtrap = get lres 1
+end
+end
+put gcfg 6 fsum
+put gcfg 7 mtrap
+put lres 2 flt
+ret 0
+end
+
+fn do_persist_launch to int
+csz = load_sass 2
+if lt csz 0
+ostr s_fail
+odec 10
+ostr s_nl
+oflush
+ret 10
+end
+av = parse_u64 3
+nel = parse_u64 4
+nth = parse_u64 5
+reps = parse_u64 6
+poff = parse_u64 7
+plen = parse_u64 8
+if or lt av 0 le nel 0
+ostr s_use
+oflush
+ret 2
+end
+if or le nth 0 gt nth 8192
+ostr s_use
+oflush
+ret 2
+end
+if or le reps 0 gt reps 64
+ostr s_use
+oflush
+ret 2
+end
+if or lt poff 0 lt plen 0
+ostr s_use
+oflush
+ret 2
+end
+ksh = open_kshm
+if le ksh 0
+ostr s_noshm
+oflush
+ret 3
+end
+rc = query_persist_info ksh
+if ne rc 0
+md = mapdrop ksh
+ret rc
+end
+write_code ksh ulong csz
+fill_grid_in ksh ulong av ulong nel ulong nth
+put gcfg 0 ulong csz
+put gcfg 1 ulong nth
+put gcfg 2 64
+put gcfg 3 128
+put gcfg 4 mul ulong nth 64
+put gcfg 5 mul ulong nth 16
+rc = persist_run_loop ksh ulong nth ulong reps ulong poff ulong plen
+md = mapdrop ksh
+if ne rc 0
+ret rc
+end
+sort_lats ulong reps
+ostr s_prun1
+odec get gcfg 6
+ostr s_trp
+odec get gcfg 7
+ostr s_poff
+odec ulong poff
+ostr s_plen
+odec ulong plen
+ostr s_min
+odec get lats 0
+ostr s_med
+odec get lats div ulong reps 2
+ostr s_max
+odec get lats sub ulong reps 1
+ostr s_flt
+ohex32 get lres 2
+ostr s_nl
+oflush
+ret 0
+end
+
 fn main to int
 ac = argcnt
 if lt ac 2
@@ -547,6 +1160,51 @@ oflush
 ret 2
 end
 ret do_grid
+end
+end
+if eq c0 112
+if and ge n1 9 eq ulong get argb 8 105
+ret do_persist_info
+end
+if and ge n1 9 eq ulong get argb 8 122
+if ne ac 4
+ostr s_use
+oflush
+ret 2
+end
+ret do_persist_zero
+end
+if and ge n1 9 eq ulong get argb 8 117
+if ne ac 4
+ostr s_use
+oflush
+ret 2
+end
+ret do_persist_upload
+end
+if and ge n1 9 eq ulong get argb 8 100
+if ne ac 5
+ostr s_use
+oflush
+ret 2
+end
+ret do_persist_download
+end
+if and ge n1 9 eq ulong get argb 8 114
+if ne ac 3
+ostr s_use
+oflush
+ret 2
+end
+ret do_persist_roundtrip
+end
+if and ge n1 9 eq ulong get argb 8 108
+if ne ac 9
+ostr s_use
+oflush
+ret 2
+end
+ret do_persist_launch
 end
 end
 ostr s_use

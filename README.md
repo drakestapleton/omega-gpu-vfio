@@ -60,3 +60,12 @@
 sh scripts/build.sh
 shasum -a 256 -c docs/evidence/SHA256SUMS.txt
 ```
+
+## Multi-MB Persistent GPU Buffer Mode (`vfio_compute.om` & `omega_vfio_launch.om`)
+
+- **Arena:** Reserves a 64 KiB-aligned persistent GPU DRAM buffer inside `IOVA_COMP` (`0x10_0000_0000`): **`256 MiB`** in `>= 1 GiB` mode (`64 GiB` default) or **`16 MiB`** in `64 MiB` mode.
+- **Backward-Compatible SHM Mailbox (`/tmp/omega_vfio_kern.shm`):** Extends offsets `96..135` (`p_op`, `p_off`, `p_len`, `out_persist_va`, `out_persist_cap`) with fail-closed overflow-safe bounds checks (`status = 22`) while keeping `p_op = 0` 100% compatible with existing `omega-vfio-launch` commands.
+- **SM121 Constant Bank Wiring:** Exposes `persist_va` (`c[0x0][0x390]`, `krn_cb0[228..229]`) and `persist_len` (`c[0x0][0x3a0]`, `krn_cb0[232..233]`) alongside `in_va` (`c[0x0][0x380]`) and `out_va` (`c[0x0][0x388]`).
+- **CLI Commands (`bin/omega-vfio-launch`):**
+  - `persist-info`, `persist-zero <off> <len>`, `persist-upload <file> <off>`, `persist-download <off> <len> <file>`, `persist-roundtrip <mib>`, `persist-launch <sass> <a> <n> <threads> <reps> <buf_off> <buf_len>`
+- **Receipt:** [evidence/VFIO-PERSIST-BUF-20261129/RECEIPT.md](evidence/VFIO-PERSIST-BUF-20261129/RECEIPT.md)
