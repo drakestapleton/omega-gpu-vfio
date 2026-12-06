@@ -20,13 +20,13 @@ Forensic inspection of live `omega-vfio-compute-32g-v5` (`/tmp/omega_vfio_holder
 
 1. **8-Channel Isolated `0xcec0` TSG Pool + Automatic Zero-Reboot Failover (`ch[0..7]`):**
    - Fixes `step_stagec_promote_ch` per 580.173.02: `idx=0` initializes + maps `MAIN(0)`, `PATCH(2)`, `PRIV_ACCESS_MAP(10)`, `UNRESTRICTED_PRIV_ACCESS_MAP(11)`, `gcb[5..6]`; `idx=1..7` initialize per-TSG `MAIN(0)`/`PATCH(2)` and promote VA-only (`bInitialize=0`) for `PRIV_ACCESS_MAP(10)` and `gcb[0..6]`.
-   - Expands bottom GPU-uncached GMMU window from `128 MiB` (`gm < 64`) to **`192 MiB` (`gm < 96`)**, covering GMMU tables (`96.4 MiB`), all 8 channels (`~15 MiB`), `cinfo` control buffers, and `54+ MiB` of uncached `context_vfio.om` headroom while keeping `[192 MiB, 30 GiB)` L2-cached and `[30 GiB, 48 GiB)` GPU-uncached.
+   - Expands bottom GPU-uncached GMMU window from `128 MiB` (`gm < 64`) to **`256 MiB` (`gm < 128`, bumped from `192 MiB` after live `192 MiB` silicon proof caught legacy `base_off=64 MiB` `test-vec-vfio` at `192.3 MiB` cleanly via `ERR_CACHED_WIN=23` with zero wedge)**, covering GMMU tables (`96.4 MiB`), all 8 channels (`~15 MiB`), `cinfo` control buffers, and `118+ MiB` of uncached `context_vfio.om` / legacy `q36_serve_vfio` headroom (`63+ MiB` above `192.3 MiB`) while keeping `[256 MiB, 30 GiB)` L2-cached and `[30 GiB, 48 GiB)` GPU-uncached.
    - **Hard Invariant #1 (Unified `ch_put[ch]`):** Every physical channel owns ONE monotonic `ch_put[ch]` and `ch_ack[ch]`; split-counter `GPPut` rewind is structurally impossible even under single-channel fallback.
    - On timeout (`st=71`) or fresh `OFF_FAULT != 0` (with sticky-fault dedup in `ch_pool[5]`), the holder quarantines the wedged TSG (`CH_ST_QUAR=2`) and atomically fails over `active_raw_ch` (`role=0`) or `active_rd_ch` (`role=1`) to the next clean healthy channel (`0 -> 2 -> 3 -> ... -> 7 -> 1 -> ERR_NO_CHANNEL=73`).
 2. **Blackwell Semaphore-Backed GPFIFO Backpressure + Pre-Flight `OFF_FAULT` Gate:**
    - Tracks `in_flight = ch_put[ch] - ch_ack[ch]`. At `in_flight >= 512`, injects a per-channel WFI semaphore drain fence (`ch_fifo[ch]+16384/+24576`), updating `ch_ack[ch] = ch_put[ch]` (or triggering automatic failover if wedged!). At `in_flight >= 1022`, fails closed with `st = 24` (`ERR_RING_FULL`).
 3. **Strict Uncached-Window Validation (`krn_raw_pb_check`):**
-   - Rejects with distinct `st = 23` (`ERR_CACHED_WIN`) any `pb_va` span or `mark_va` touching or crossing the L2-cached window `[192 MiB, 30 GiB)` before touching `USERD` or doorbell.
+   - Rejects with distinct `st = 23` (`ERR_CACHED_WIN`) any `pb_va` span or `mark_va` touching or crossing the L2-cached window `[256 MiB, 30 GiB)` before touching `USERD` or doorbell.
 4. **Automatic `0666` Permissions + In-Holder IPC Hygiene:**
    - `fopen_rw_666` (`umask 0` + `fchmod 438`) on `/dev/shm/omega_vfio_vram.bin`, `/tmp/omega_vfio_kern.shm`, `/tmp/omega_vfio_reflex.shm`, and `/tmp/omega_vfio_ipc.lock`.
    - Acquire/release `cpufence` around `ksh[8]`/`ksh[16]`, mid-flight client race detection (`ksh[232]`), and live telemetry header at `ksh[208..239]`.
@@ -56,3 +56,9 @@ grep -E "OMEGA_VFIO_V6_POOL_READY|OMEGA_GPU_VFIO_COMPUTE_V6: ALL_PASS|OMEGA_VFIO
 ```sh
 sh scripts/build_vfio_v6.sh
 ```
+
+## 5. Verification Scope & Live Silicon Receipt
+
+See `evidence/VFIO-V6-SELF-HEALING-20261206/RECEIPT.md` and `holder_boot_v6.log`:
+- **Live GB10 Silicon (`PID=163673`, `192 MiB` build):** `verdict: FULL_WORKLOAD_GPU_PASS` (`workload_kind=gemm`, `gemm_shape=16x8x128`, `ctas=48`, `warps=384`, `payload_bytes=51539607552`, `989.65 TFLOP/s`, `channels=8/8`, `4,428` live IPC ops), `MICROKERNEL_SASS_PASS` (`M16` + `REFLEX_10KHZ p50_ns=3777 misses_100us=0`), `XID_DELTA=0`, `NVIDIA_MODS=0`.
+- **Offline Host Verification (`256 MiB` build):** `PASS` (`3/3` `omega-inspector scan --strict CLEAN`, pinned `omc rc=0`, `vfio-v6-selftest PASS`). Live GB10 silicon boot of the `256 MiB` build is `NOT_RUN` (staged atomically for next clean boot without stopping resident `PID=163673`).

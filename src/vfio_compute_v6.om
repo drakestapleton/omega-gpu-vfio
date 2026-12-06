@@ -175,7 +175,7 @@ text mc_rfx3 " p50_ns="
 text mc_rfx4 " p99_ns="
 text mc_rfx5 " max_ns="
 text mc_rfx6 " misses_100us="
-text mc_rfx7 " neg_ctrl=0 fault_st=0x"
+text mc_rfx7 " neg_ctrl=0 fault_st="
 text mc_rfxf "OMEGA_VFIO_REFLEX_10KHZ: FAIL tick="
 note fds: 0=cfd, 1=gfd, 2=dfd, 3=bfd
 global fds int 4
@@ -212,7 +212,7 @@ const OFF_TLB_TRIG    ulong 0x00b830b0
 const OFF_DOORBELL    ulong 0x00bb0090
 
 const MAX_CHS         ulong 8
-const GM_LO_UNCACHED  ulong 96
+const GM_LO_UNCACHED  ulong 128
 const GM_HI_UNCACHED  ulong 15360
 const GPFIFO_RING_SZ  ulong 1024
 const GPFIFO_DRAIN_WM ulong 512
@@ -5554,6 +5554,9 @@ pva = get krn_pbuf 3
 if ne krn_raw_pb_check add pva 4194304 16 0 0
 ret 24
 end
+if ne krn_raw_pb_check add pva 67108864 16 0 0
+ret 24
+end
 if ne krn_raw_pb_check add pva 32212254720 16 add pva 32212255232 0
 ret 24
 end
@@ -5566,10 +5569,10 @@ end
 if ne krn_raw_pb_check sub pva 4 16 0 ERR_BAD_ARG
 ret 25
 end
-if ne krn_raw_pb_check add pva 67108864 16 0 ERR_CACHED_WIN
+if ne krn_raw_pb_check add pva 134217728 16 0 ERR_CACHED_WIN
 ret 25
 end
-if ne krn_raw_pb_check add pva 4194304 16 add pva 100663296 ERR_CACHED_WIN
+if ne krn_raw_pb_check add pva 4194304 16 add pva 134217728 ERR_CACHED_WIN
 ret 25
 end
 put cinfo 44 0
@@ -5785,7 +5788,7 @@ end
 
 fn v6_st_check_ipc ksh long to int
 pb_ok = add VA_COMP 528384
-pb_bad = add VA_COMP 209715200
+pb_bad = add VA_COMP 272629760
 rk = mapset ksh 96 8 KRN_OP_RAW_PB
 rk = mapset ksh 104 8 pb_bad
 rk = mapset ksh 112 8 16
@@ -5853,6 +5856,10 @@ end
 
 fn v6_st_check_ipc_edges ksh long to int
 pb_ok = add VA_COMP 528384
+legacy_64m = add VA_COMP 201654272
+if ne krn_raw_pb_check legacy_64m 16 0 0
+ret 55
+end
 hi_edge = sub add VA_COMP mul GM_LO_UNCACHED 2097152 8
 if ne krn_raw_pb_check hi_edge 4 0 ERR_CACHED_WIN
 ret 55

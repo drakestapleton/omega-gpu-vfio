@@ -5,7 +5,7 @@ note ZERO GPU hardware touch (never touches live PID=41401), ZERO C, ZERO Python
 
 const VA_COMP        ulong 0x1000000000
 const SZ_COMP_48G    ulong 51539607552
-const LO_UNCACHED    ulong 201326592
+const LO_UNCACHED    ulong 268435456
 const HI_UNCACHED    ulong 32212254720
 const MAX_CHS        ulong 8
 const RING_DRAIN_WM  ulong 512
@@ -160,6 +160,9 @@ end
 
 fn check_uncached_oracle to int
 if not va_uncached_ok add VA_COMP 138412032 65536
+ret 10
+end
+if not va_uncached_ok add VA_COMP 201654272 65536
 ret 10
 end
 if not va_uncached_ok add VA_COMP HI_UNCACHED 65536
