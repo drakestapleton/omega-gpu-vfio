@@ -62,6 +62,7 @@ sh scripts/build_vfio_v6.sh
 
 ## 5. Verification Scope & Live Silicon Receipt
 
-See `evidence/VFIO-V6-SELF-HEALING-20261206/RECEIPT.md` and `holder_boot_v6.log`:
-- **Live GB10 Silicon (`PID=163673`, `192 MiB` build):** `verdict: FULL_WORKLOAD_GPU_PASS` (`workload_kind=gemm`, `gemm_shape=16x8x128`, `ctas=48`, `warps=384`, `payload_bytes=51539607552`, `989.65 TFLOP/s`, `channels=8/8`, `4,428` live IPC ops), `MICROKERNEL_SASS_PASS` (`M16` + `REFLEX_10KHZ p50_ns=3777 misses_100us=0`), `XID_DELTA=0`, `NVIDIA_MODS=0`.
-- **Offline Host Verification (`256 MiB` + `oom_score_adj=-1000` build):** `PASS` (`3/3` `omega-inspector scan --strict CLEAN`, pinned `omc rc=0`, `vfio-v6-selftest PASS`, `oom_adj=-1000`). Live GB10 silicon boot of the `256 MiB` + OOM-immune build is `NOT_RUN` (staged atomically for the next coordinated `1x grub-reboot` into `Omega VFIO IORT Initrd M2`).
+See `evidence/VFIO-V6-SELF-HEALING-20261206/RECEIPT.md`, `holder_boot_v6.log`, and `holder_boot_v6_oom_immune_1pflop.log`:
+- **Live GB10 Silicon #2 (`PID=56372`, `256 MiB` + `oom_score_adj=-1000` + `36 --reflex`, `0c64e96a`):** `verdict: FULL_WORKLOAD_GPU_PASS` (`workload_kind=gemm`, `gemm_shape=16x8x128`, `ctas=48`, `warps=384`, `payload_bytes=38654705664`, **`1,000.16 TFLOP/s`**, `channels=8/8`, `oom_protect_ok adj=-1000`, `USER_TV_RC=0`, `GUARDED_10X_BURST=PASS`), `MICROKERNEL_SASS_PASS` (`M16` + `REFLEX_10KHZ p50_ns=3805 misses_100us=0 fault_st=0x00000000`), `XID_DELTA=0`, `NVIDIA_MODS=0`.
+- **Live GB10 Silicon #1 (`PID=163673`, `192 MiB` + `48 --reflex`, `ab942b3`):** `verdict: FULL_WORKLOAD_GPU_PASS` (`payload_bytes=51539607552`, `989.65 TFLOP/s`, `channels=8/8`, `7,500+` live IPC ops), `MICROKERNEL_SASS_PASS` (`M16` + `REFLEX_10KHZ p50_ns=3777 misses_100us=0`), `XID_DELTA=0`, `NVIDIA_MODS=0`.
+- **Offline Host Verification:** `PASS` (`3/3` `omega-inspector scan --strict CLEAN`, pinned `omc rc=0`, `vfio-v6-selftest PASS`, `oom_adj=-1000`). Live silicon fault-injection channel failover remains `NOT_RUN` (8-channel allocation live-verified; failover state machine offline-verified).

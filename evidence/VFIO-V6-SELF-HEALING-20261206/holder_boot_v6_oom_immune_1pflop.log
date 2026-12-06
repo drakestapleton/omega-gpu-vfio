@@ -1,0 +1,133 @@
+OMEGA_GPU_VFIO_COMPUTE_V6: start (ZERO nvidia.ko, ZERO .ko, ZERO C, SELF-HEALING)
+  oom_protect_ok adj=-1000
+  vfio_ok dfd=5 msix_9_ok=1 bar0=64MiB
+  dma_map_comp_ok iova=0x0000001000000000 bytes=38654705664 elapsed_ns=8385411216
+  sysmem_flush_ok hi=0x00000000 lo=0xc0000000
+  bundle_ok fwimage=74969088 sig=4096 bl=212992 fmc=212296
+  arena_ok used=76500992 reg_bytes=1383
+  sec2_cot_ok cmd=0x00000014 err=0x00000000 polls=8
+  statq_linked polls=344
+  rx_rpc fn=4124 res=0x00000000 len=33
+  rx_rpc fn=4124 res=0x00000000 len=33
+  rx_rpc fn=4108 res=0x00000000 len=56
+  rx_rpc fn=4108 res=0x00000000 len=64
+  rx_rpc fn=4124 res=0x00000000 len=33
+  rx_rpc fn=4124 res=0x00000000 len=33
+  rx_rpc fn=4124 res=0x00000000 len=33
+  rx_rpc fn=4124 res=0x00000000 len=33
+  rx_rpc fn=4124 res=0x00000000 len=33
+  rx_rpc fn=4124 res=0x00000000 len=33
+  rx_rpc fn=4124 res=0x00000000 len=33
+  rx_rpc fn=4124 res=0x00000000 len=33
+  rx_rpc fn=4124 res=0x00000000 len=33
+  rx_rpc fn=4124 res=0x00000000 len=33
+  rx_rpc fn=4124 res=0x00000000 len=33
+  rx_rpc fn=4124 res=0x00000000 len=33
+  rx_rpc fn=4124 res=0x00000000 len=33
+  rx_rpc fn=4124 res=0x00000000 len=33
+  rx_rpc fn=4097 res=0x00000000 len=32
+  rx_rpc fn=1 res=0x00000000 len=824
+  rx_rpc fn=65 res=0x00000000 len=1824
+  rx_rpc fn=76 res=0x00000000 len=3784
+  rx_rpc fn=76 res=0x00000000 len=1736
+  rx_rpc fn=76 res=0x00000000 len=3284
+  rx_rpc fn=76 res=0x00000000 len=80
+  rx_rpc fn=76 res=0x00000000 len=76
+  rx_rpc fn=76 res=0x00000000 len=876
+  stage_c_facts_ok runlist=0 nchan=2048 compute=0x0000cec0 gpfifo=0x0000ca6f main_ctx=1409024
+  gmmu_5lvl_ok root_iova=0x0000001000000000 pd0s=72 bytes=38654705664 elapsed_ns=281138960
+  rx_rpc fn=103 res=0x00000000 len=184
+  rx_rpc fn=103 res=0x00000000 len=120
+  rx_rpc fn=103 res=0x00000000 len=68
+  rx_rpc fn=103 res=0x00000000 len=120
+  rx_rpc fn=76 res=0x00000000 len=256
+  rx_rpc fn=103 res=0x00000000 len=84
+  rx_rpc fn=76 res=0x00000000 len=160
+  rx_rpc fn=103 res=0x00000000 len=76
+  rx_rpc fn=103 res=0x00000000 len=432
+  rx_rpc fn=76 res=0x00000000 len=632
+  rx_rpc fn=76 res=0x00000000 len=632
+  rx_rpc fn=76 res=0x00000000 len=632
+  rx_rpc fn=103 res=0x00000000 len=64
+  rx_rpc fn=76 res=0x00000000 len=75
+  channel_0xcec0_ok idx=0 chid=0 token=0x40000000 fault_st=0x00000000
+  rx_rpc fn=103 res=0x00000000 len=84
+  rx_rpc fn=76 res=0x00000000 len=160
+  rx_rpc fn=103 res=0x00000000 len=76
+  rx_rpc fn=103 res=0x00000000 len=432
+  rx_rpc fn=76 res=0x00000000 len=632
+  rx_rpc fn=76 res=0x00000000 len=632
+  rx_rpc fn=76 res=0x00000000 len=632
+  rx_rpc fn=103 res=0x00000000 len=64
+  rx_rpc fn=76 res=0x00000000 len=75
+  channel_0xcec0_ok idx=1 chid=1 token=0x40000001 fault_st=0x00000000
+  rx_rpc fn=103 res=0x00000000 len=84
+  rx_rpc fn=76 res=0x00000000 len=160
+  rx_rpc fn=103 res=0x00000000 len=76
+  rx_rpc fn=103 res=0x00000000 len=432
+  rx_rpc fn=76 res=0x00000000 len=632
+  rx_rpc fn=76 res=0x00000000 len=632
+  rx_rpc fn=76 res=0x00000000 len=632
+  rx_rpc fn=103 res=0x00000000 len=64
+  rx_rpc fn=76 res=0x00000000 len=75
+  channel_0xcec0_ok idx=2 chid=2 token=0x40000002 fault_st=0x00000000
+  rx_rpc fn=103 res=0x00000000 len=84
+  rx_rpc fn=76 res=0x00000000 len=160
+  rx_rpc fn=103 res=0x00000000 len=76
+  rx_rpc fn=103 res=0x00000000 len=432
+  rx_rpc fn=76 res=0x00000000 len=632
+  rx_rpc fn=76 res=0x00000000 len=632
+  rx_rpc fn=76 res=0x00000000 len=632
+  rx_rpc fn=103 res=0x00000000 len=64
+  rx_rpc fn=76 res=0x00000000 len=75
+  channel_0xcec0_ok idx=3 chid=3 token=0x40000003 fault_st=0x00000000
+  rx_rpc fn=103 res=0x00000000 len=84
+  rx_rpc fn=76 res=0x00000000 len=160
+  rx_rpc fn=103 res=0x00000000 len=76
+  rx_rpc fn=103 res=0x00000000 len=432
+  rx_rpc fn=76 res=0x00000000 len=632
+  rx_rpc fn=76 res=0x00000000 len=632
+  rx_rpc fn=76 res=0x00000000 len=632
+  rx_rpc fn=103 res=0x00000000 len=64
+  rx_rpc fn=76 res=0x00000000 len=75
+  channel_0xcec0_ok idx=4 chid=4 token=0x40000004 fault_st=0x00000000
+  rx_rpc fn=103 res=0x00000000 len=84
+  rx_rpc fn=76 res=0x00000000 len=160
+  rx_rpc fn=103 res=0x00000000 len=76
+  rx_rpc fn=103 res=0x00000000 len=432
+  rx_rpc fn=76 res=0x00000000 len=632
+  rx_rpc fn=76 res=0x00000000 len=632
+  rx_rpc fn=76 res=0x00000000 len=632
+  rx_rpc fn=103 res=0x00000000 len=64
+  rx_rpc fn=76 res=0x00000000 len=75
+  channel_0xcec0_ok idx=5 chid=5 token=0x40000005 fault_st=0x00000000
+  rx_rpc fn=103 res=0x00000000 len=84
+  rx_rpc fn=76 res=0x00000000 len=160
+  rx_rpc fn=103 res=0x00000000 len=76
+  rx_rpc fn=103 res=0x00000000 len=432
+  rx_rpc fn=76 res=0x00000000 len=632
+  rx_rpc fn=76 res=0x00000000 len=632
+  rx_rpc fn=76 res=0x00000000 len=632
+  rx_rpc fn=103 res=0x00000000 len=64
+  rx_rpc fn=76 res=0x00000000 len=75
+  channel_0xcec0_ok idx=6 chid=6 token=0x40000006 fault_st=0x00000000
+  rx_rpc fn=103 res=0x00000000 len=84
+  rx_rpc fn=76 res=0x00000000 len=160
+  rx_rpc fn=103 res=0x00000000 len=76
+  rx_rpc fn=103 res=0x00000000 len=432
+  rx_rpc fn=76 res=0x00000000 len=632
+  rx_rpc fn=76 res=0x00000000 len=632
+  rx_rpc fn=76 res=0x00000000 len=632
+  rx_rpc fn=103 res=0x00000000 len=64
+  rx_rpc fn=76 res=0x00000000 len=75
+  channel_0xcec0_ok idx=7 chid=7 token=0x40000007 fault_st=0x00000000
+OMEGA_VFIO_V6_POOL_READY: channels=8/8 active_raw=0 active_rd=1 mask=0x000000ff
+OMEGA_VFIO_RUNG2B_M16: PASS marker=0x16c0ffee neg_ctrl=0 fault_st=0
+OMEGA_VFIO_RUNG3_OMMA_SP_168128: PASS ctas=48 warps=384 iters=0 elapsed_ns=7776 tflops_x100=0 d0=0x00000000 fault_st=0x00000006
+OMEGA_VFIO_RUNG3_OMMA_SP_168128: PASS ctas=48 warps=384 iters=1 elapsed_ns=24528 tflops_x100=53792154 d0=0x42f00000 fault_st=0x00000006
+OMEGA_VFIO_RUNG3_OMMA_SP_168128: PASS ctas=48 warps=384 iters=2 elapsed_ns=26383840 tflops_x100=100016 d0=0x4a2000a0 fault_st=0x00000006
+OMEGA_VFIO_RUNG3_OMMA_SP_168128: PASS ctas=48 warps=384 iters=2 elapsed_ns=27226099 tflops_x100=96922 d0=0x4a2000a0 fault_st=0x00000006
+OMEGA_VFIO_MULTIGIB_HIGH_PROBE: PASS hi_va=0x00000018fffff000 d0=0x4a2000a0 d1=0xffffffff fault_st=0x00000000
+OMEGA_VFIO_REFLEX_10KHZ: MICROKERNEL_SASS_PASS ticks=256 min_ns=3541 p50_ns=3805 p99_ns=4252 max_ns=6585 misses_100us=0 neg_ctrl=0 fault_st=0x00000000
+OMEGA_GPU_VFIO_COMPUTE_V6: ALL_PASS
+OMEGA_VFIO_HOLDER_READY pid=56372 iova=0x0000001000000000 gib=36 bytes=38654705664 stop_file=/tmp/omega_vfio_stop
