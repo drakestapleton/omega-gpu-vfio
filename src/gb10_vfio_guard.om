@@ -1,0 +1,535 @@
+om2
+note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note gb10_vfio_guard.om -- Pure Seeded-OM-2 Live GB10 VFIO Anti-Wedge Guard & IPC Serializer.
+note ZERO C, ZERO gcc, ZERO Python. Compiled exclusively by pinned omc.
+note Enforces:
+note   1) Advisory exclusive flock(/tmp/omega_vfio_ipc.lock) across all GPU clients
+note   2) Pre-flight /tmp/omega_vfio_kern.shm magic, req==ack drain, fault==0, VRAM RW check
+note   3) Pre-flight and post-flight live Channel 0 health verification (test-vec-vfio)
+note   4) Fail-closed exit codes (75=vram_perm, 76=latched_fault, 77=pre_tv_fail,
+note      78=ipc_inflight_stuck, 79=post_tv_fail, 80=shm_open_or_magic, 81=usage/exec)
+
+const KRN_MAGIC ulong 5714301938159472177
+const SZ_KSHM   ulong 2097152
+
+text p_lock "/tmp/omega_vfio_ipc.lock"
+text p_kshm "/tmp/omega_vfio_kern.shm"
+text p_vram "/dev/shm/omega_vfio_vram.bin"
+text p_tv   "/home/drakestapleton/work/q36-vfio-1pflop/test-vec-vfio"
+
+text s_use  "Usage: gb10-vfio-guard [--check-only] [--no-pre-tv] [--no-post-tv] [--] <abs_cmd> [args...]\n"
+text s_ok1  "GB10_VFIO_GUARD: HEALTHY magic=ok seq="
+text s_ack  " ack="
+text s_flt  " fault=0x"
+text s_ptv  " pre_tv="
+text s_qtv  " post_tv="
+text s_dn1  "GB10_VFIO_GUARD: DONE cmd_rc="
+text s_sp1  " seq_pre="
+text s_sp2  " seq_post="
+text s_sp3  " ack_post="
+text s_blk  "GB10_VFIO_GUARD: BLOCKED reason="
+text s_rc   " rc="
+text s_r_lk "lock_fail"
+text s_r_sh "shm_open_or_magic"
+text s_r_vr "vram_open_rw"
+text s_r_in "ipc_inflight_stuck"
+text s_r_fl "latched_gpu_fault"
+text s_r_pt "pre_tv_nonzero"
+text s_r_ex "exec_failed"
+text s_nl   "\n"
+text f_chk  "--check-only"
+text f_st   "--status"
+text f_npre "--no-pre-tv"
+text f_npst "--no-post-tv"
+text f_dd   "--"
+text hexdig "0123456789abcdef"
+
+global obuf   uchar 4096
+global olen   ulong 1
+global abuf   uchar 1024
+global pkt    uchar 32768
+global epkt   uchar 4096
+global tvpkt  uchar 256
+global wst    uchar 8
+note gcfg: 0=check_only, 1=no_pre_tv, 2=no_post_tv, 3=cmd_idx, 4=pkt_len, 5=epkt_len, 6=lfd
+global gcfg   ulong 8
+note gstat: 0=seq_pre, 1=ack_pre, 2=flt_pre, 3=seq_post, 4=ack_post, 5=flt_post, 6=pre_tv, 7=post_tv
+global gstat  ulong 8
+
+fn oput c uchar to void
+n = get olen 0
+if lt n 4096
+put obuf n c
+put olen 0 add n 1
+end
+end
+
+fn ostr s view uchar * to void
+for i ulong len s bound 256
+oput get s i
+end
+end
+
+fn odec v ulong to void
+d = new uchar 24 0
+n = ulong 0
+x = v
+put d n uchar add rem x 10 48
+n = add n 1
+x = div x 10
+while gt x 0 bound 24
+put d n uchar add rem x 10 48
+n = add n 1
+x = div x 10
+end
+while gt n 0 bound 24
+n = sub n 1
+oput get d n
+end
+end
+
+fn ohex32 v ulong to void
+for i ulong 8 bound 8
+sh = mul sub 7 i 4
+oput get hexdig and shr v sh 15
+end
+end
+
+fn oflush to void
+n = get olen 0
+if gt n 0
+r = write 1 obuf 0 n
+put olen 0 0
+end
+end
+
+fn put_u16_pkt off ulong v ulong to void
+put pkt off uchar and v 255
+put pkt add off 1 uchar and shr v 8 255
+end
+
+fn put_u16_epkt off ulong v ulong to void
+put epkt off uchar and v 255
+put epkt add off 1 uchar and shr v 8 255
+end
+
+fn put_u16_tv off ulong v ulong to void
+put tvpkt off uchar and v 255
+put tvpkt add off 1 uchar and shr v 8 255
+end
+
+fn arg_eq_flag idx ulong pat view uchar * to bool
+r = argread idx abuf 0 1024
+if ne r long len pat
+ret false
+end
+for i ulong len pat bound 64
+if ne get abuf i get pat i
+ret false
+end
+end
+ret true
+end
+
+fn check_flag idx ulong to ulong
+if arg_eq_flag idx f_dd
+ret 4
+end
+if arg_eq_flag idx f_chk
+ret 1
+end
+if arg_eq_flag idx f_st
+ret 1
+end
+if arg_eq_flag idx f_npre
+ret 2
+end
+if arg_eq_flag idx f_npst
+ret 3
+end
+ret 0
+end
+
+fn parse_args to int
+put gcfg 0 0
+put gcfg 1 0
+put gcfg 2 0
+put gcfg 3 0
+na = ulong argcnt
+if le na 1
+ostr s_use
+oflush
+ret 81
+end
+i = ulong 1
+while lt i na bound 64
+fl = check_flag i
+if eq fl 0
+put gcfg 3 i
+ret 0
+end
+if eq fl 1
+put gcfg 0 1
+end
+if eq fl 2
+put gcfg 1 1
+end
+if eq fl 3
+put gcfg 2 1
+end
+if eq fl 4
+if lt add i 1 na
+put gcfg 3 add i 1
+end
+ret 0
+end
+i = add i 1
+end
+ret 0
+end
+
+fn append_one_arg pos ulong al ulong to ulong
+if gt add add pos 2 al 32000
+ret 0
+end
+put_u16_pkt pos al
+p = add pos 2
+for k ulong al bound 1024
+b = get abuf k
+if eq b 0
+ret 0
+end
+put pkt p b
+p = add p 1
+end
+ret p
+end
+
+fn build_cmd_pkt start_i ulong to int
+na = ulong argcnt
+if eq start_i 0
+ret 81
+end
+if ge start_i na
+ret 81
+end
+cnt = sub na start_i
+if gt cnt 128
+ret 81
+end
+put_u16_pkt 0 cnt
+pos = ulong 2
+i = start_i
+while lt i na bound 128
+r = argread i abuf 0 1024
+if le r 0
+ret 81
+end
+np = append_one_arg pos ulong r
+if eq np 0
+ret 81
+end
+pos = np
+i = add i 1
+end
+put gcfg 4 pos
+ret 0
+end
+
+fn append_one_env pos ulong el ulong to ulong
+if gt add add pos 2 el 3800
+ret 0
+end
+for k ulong el bound 1024
+if eq get abuf k 0
+ret 0
+end
+end
+put_u16_epkt pos el
+p = add pos 2
+for j ulong el bound 1024
+put epkt p get abuf j
+p = add p 1
+end
+ret p
+end
+
+fn build_env_pkt to void
+nenv = ulong envcnt
+pos = ulong 2
+kept = ulong 0
+i = ulong 0
+while lt i nenv bound 256
+if ge kept 48
+break
+end
+r = envread i abuf 0 1024
+if gt r 0
+np = append_one_env pos ulong r
+if gt np 0
+pos = np
+kept = add kept 1
+end
+end
+i = add i 1
+end
+if gt kept 0
+put_u16_epkt 0 kept
+put gcfg 5 pos
+else
+put gcfg 5 0
+end
+end
+
+fn build_tv_pkt to ulong
+put_u16_tv 0 1
+l = len p_tv
+put_u16_tv 2 l
+for i ulong l bound 128
+put tvpkt add 4 i get p_tv i
+end
+ret add 4 l
+end
+
+fn decode_wstatus to int
+w0 = ulong get wst 0
+w1 = ulong get wst 1
+st = or w0 shl w1 8
+sig = and st 127
+if ne sig 0
+ret int add 128 sig
+end
+ret int and shr st 8 255
+end
+
+fn run_tv to int
+tvl = build_tv_pkt
+pid = fork
+if lt pid 0
+ret 81
+end
+if eq pid 0
+er = execprog tvpkt 0 tvl
+exit 127
+end
+for k ulong 4 bound 4
+put wst k 0
+end
+wr = waitpid int pid wst 0 4 0
+if lt wr 0
+ret 81
+end
+ret decode_wstatus
+end
+
+fn run_cmd to int
+pl = get gcfg 4
+el = get gcfg 5
+pid = fork
+if lt pid 0
+ret 81
+end
+if eq pid 0
+if gt el 0
+er = execenv pkt 0 pl epkt 0 el
+else
+er = execprog pkt 0 pl
+end
+exit 127
+end
+for k ulong 4 bound 4
+put wst k 0
+end
+wr = waitpid int pid wst 0 4 0
+if lt wr 0
+ret 81
+end
+ret decode_wstatus
+end
+
+fn emit_blocked rsn view uchar * code ulong to int
+ostr s_blk
+ostr rsn
+ostr s_rc
+odec code
+ostr s_nl
+oflush
+ret int code
+end
+
+fn acquire_lock to int
+om = umask 0
+lfd = int fopen p_lock 0 len p_lock 66 438
+om2 = umask int om
+if lt lfd 0
+ret emit_blocked s_r_lk 80
+end
+fc = fchmod lfd 438
+fl = flock lfd 2
+if ne fl 0
+c = fclose lfd
+ret emit_blocked s_r_lk 80
+end
+put gcfg 6 ulong lfd
+ret 0
+end
+
+fn release_lock to void
+v = get gcfg 6
+if ne v 999999
+lfd = int v
+u = flock lfd 8
+c = fclose lfd
+put gcfg 6 999999
+end
+end
+
+fn check_shm_and_vram to long
+vfd = int fopen p_vram 0 len p_vram 2 0
+if lt vfd 0
+r = emit_blocked s_r_vr 75
+ret neg long 75
+end
+vc = fclose vfd
+kfd = int fopen p_kshm 0 len p_kshm 2 0
+if lt kfd 0
+r = emit_blocked s_r_sh 80
+ret neg long 80
+end
+ksh = mapnew kfd 0 SZ_KSHM 3 1
+kc = fclose kfd
+if le ksh 0
+r = emit_blocked s_r_sh 80
+ret neg long 80
+end
+if ne mapget ksh 0 8 KRN_MAGIC
+md = mapdrop ksh
+r = emit_blocked s_r_sh 80
+ret neg long 80
+end
+t0 = monons
+settled = false
+for p ulong 5000 bound 5000
+rq = mapget ksh 8 8
+ak = mapget ksh 16 8
+if eq rq ak
+put gstat 0 rq
+put gstat 1 ak
+settled = true
+break
+end
+if gt sub monons t0 long 5000000000
+break
+end
+ws = sleepns long 1000000
+end
+if not settled
+md = mapdrop ksh
+r = emit_blocked s_r_in 78
+ret neg long 78
+end
+flt = mapget ksh 88 8
+put gstat 2 flt
+if ne flt 0
+md = mapdrop ksh
+r = emit_blocked s_r_fl 76
+ret neg long 76
+end
+ret ksh
+end
+
+fn print_healthy to void
+ostr s_ok1
+odec get gstat 0
+ostr s_ack
+odec get gstat 1
+ostr s_flt
+ohex32 get gstat 2
+ostr s_ptv
+odec get gstat 6
+ostr s_nl
+oflush
+end
+
+fn print_done cmd_rc int to void
+ostr s_dn1
+odec ulong cmd_rc
+ostr s_ptv
+odec get gstat 6
+ostr s_qtv
+odec get gstat 7
+ostr s_sp1
+odec get gstat 0
+ostr s_sp2
+odec get gstat 3
+ostr s_sp3
+odec get gstat 4
+ostr s_flt
+ohex32 get gstat 5
+ostr s_nl
+oflush
+end
+
+fn main to int
+put gcfg 6 999999
+prc = parse_args
+if ne prc 0
+ret prc
+end
+if eq get gcfg 0 0
+brc = build_cmd_pkt get gcfg 3
+if ne brc 0
+ostr s_use
+oflush
+ret brc
+end
+build_env_pkt
+end
+lrc = acquire_lock
+if ne lrc 0
+ret lrc
+end
+ksh = check_shm_and_vram
+if lt ksh 0
+release_lock
+ret int sub 0 ksh
+end
+put gstat 6 0
+if eq get gcfg 1 0
+ptv = run_tv
+put gstat 6 ulong ptv
+if ne ptv 0
+md = mapdrop ksh
+release_lock
+ret emit_blocked s_r_pt 77
+end
+end
+if eq get gcfg 0 1
+put gstat 0 mapget ksh 8 8
+put gstat 1 mapget ksh 16 8
+put gstat 2 mapget ksh 88 8
+print_healthy
+md = mapdrop ksh
+release_lock
+ret 0
+end
+crc = run_cmd
+put gstat 7 0
+if eq get gcfg 2 0
+qtv = run_tv
+put gstat 7 ulong qtv
+end
+put gstat 3 mapget ksh 8 8
+put gstat 4 mapget ksh 16 8
+put gstat 5 mapget ksh 88 8
+print_done crc
+md = mapdrop ksh
+release_lock
+if ne crc 0
+ret crc
+end
+if ne get gstat 7 0
+ret 79
+end
+ret 0
+end

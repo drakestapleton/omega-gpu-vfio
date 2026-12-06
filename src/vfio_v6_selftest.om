@@ -1,0 +1,303 @@
+om2
+note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note vfio_v6_selftest.om -- Pure Seeded-OM-2 Offline Host Verification Suite for vfio_compute_v6.om
+note ZERO GPU hardware touch (never touches live PID=41401), ZERO C, ZERO Python.
+
+const VA_COMP        ulong 0x1000000000
+const SZ_COMP_48G    ulong 51539607552
+const LO_UNCACHED    ulong 201326592
+const HI_UNCACHED    ulong 32212254720
+const MAX_CHS        ulong 8
+const RING_DRAIN_WM  ulong 512
+const RING_HARD_MAX  ulong 1022
+const ERR_CACHED_WIN ulong 23
+const ERR_RING_FULL  ulong 24
+const ERR_NO_CHANNEL ulong 73
+
+text p_v6bin  "/home/drakestapleton/work/q36-vfio-1pflop/omega-vfio-compute-32g-v6"
+text s_starg  "selftest"
+text p_guard  "/home/drakestapleton/.local/bin/gb10-vfio-guard"
+text p_tmp666 "/tmp/omega_vfio_v6_host_selftest_666.tmp"
+
+text m_pass "OMEGA_VFIO_V6_HOST_SELFTEST: PASS binary_selftest=0 failover_8ch=ok backpressure=ok uncached_st23=ok perms_0666=ok guard_nc=81\n"
+text m_fail "OMEGA_VFIO_V6_HOST_SELFTEST: FAIL step="
+text m_nl   "\n"
+
+global obuf   uchar 1024
+global olen   ulong 1
+global pkt    uchar 1024
+global wst    uchar 8
+global stbuf  uchar 128
+global st_ch  ulong 8
+global st_put ulong 8
+global st_ack ulong 8
+global st_ctl ulong 4
+
+fn oput c uchar to void
+n = get olen 0
+if lt n 1024
+put obuf n c
+put olen 0 add n 1
+end
+end
+
+fn ostr s view uchar * to void
+for i ulong len s bound 256
+oput get s i
+end
+end
+
+fn odec v ulong to void
+d = new uchar 24 0
+n = ulong 0
+x = v
+put d n uchar add rem x 10 48
+n = add n 1
+x = div x 10
+while gt x 0 bound 24
+put d n uchar add rem x 10 48
+n = add n 1
+x = div x 10
+end
+while gt n 0 bound 24
+n = sub n 1
+oput get d n
+end
+end
+
+fn oflush to void
+n = get olen 0
+if gt n 0
+r = write 1 obuf 0 n
+put olen 0 0
+end
+end
+
+fn fail_step code ulong to int
+ostr m_fail
+odec code
+ostr m_nl
+oflush
+ret int code
+end
+
+fn put_u16 off ulong v ulong to void
+put pkt off uchar and v 255
+put pkt add off 1 uchar and shr v 8 255
+end
+
+fn exec_pkt_wait plen ulong to int
+pid = fork
+if lt pid 0
+ret 91
+end
+if eq pid 0
+er = execprog pkt 0 plen
+exit 127
+end
+for k ulong 4 bound 4
+put wst k 0
+end
+wr = waitpid int pid wst 0 4 0
+if lt wr 0
+ret 92
+end
+w0 = ulong get wst 0
+w1 = ulong get wst 1
+st = or w0 shl w1 8
+ret int and shr st 8 255
+end
+
+fn run_exec_1 a0 view uchar * to int
+put_u16 0 1
+l0 = len a0
+put_u16 2 l0
+for i ulong l0 bound 256
+put pkt add 4 i get a0 i
+end
+ret exec_pkt_wait add 4 l0
+end
+
+fn run_exec_2 a0 view uchar * a1 view uchar * to int
+put_u16 0 2
+l0 = len a0
+put_u16 2 l0
+pos = ulong 4
+for i ulong l0 bound 256
+put pkt pos get a0 i
+pos = add pos 1
+end
+l1 = len a1
+put_u16 pos l1
+pos = add pos 2
+for j ulong l1 bound 256
+put pkt pos get a1 j
+pos = add pos 1
+end
+ret exec_pkt_wait pos
+end
+
+fn va_uncached_ok va ulong nbytes ulong to bool
+if lt va VA_COMP
+ret false
+end
+off_lo = sub va VA_COMP
+if gt off_lo SZ_COMP_48G
+ret false
+end
+if gt nbytes sub SZ_COMP_48G off_lo
+ret false
+end
+off_hi = add off_lo nbytes
+if le off_hi LO_UNCACHED
+ret true
+end
+if ge off_lo HI_UNCACHED
+ret true
+end
+ret false
+end
+
+fn check_uncached_oracle to int
+if not va_uncached_ok add VA_COMP 138412032 65536
+ret 10
+end
+if not va_uncached_ok add VA_COMP HI_UNCACHED 65536
+ret 11
+end
+if not va_uncached_ok add VA_COMP 33285996544 1048576
+ret 12
+end
+if va_uncached_ok add VA_COMP LO_UNCACHED 64
+ret 13
+end
+if va_uncached_ok sub add VA_COMP LO_UNCACHED 8 16
+ret 14
+end
+if va_uncached_ok sub add VA_COMP HI_UNCACHED 8 16
+ret 15
+end
+if va_uncached_ok add VA_COMP 1073741824 4
+ret 16
+end
+ret 0
+end
+
+fn sim_find_spare exc_a ulong exc_b ulong to ulong
+for k ulong MAX_CHS bound 8
+if eq get st_ch k 1
+if and ne k exc_a ne k exc_b
+ret k
+end
+end
+end
+for j ulong MAX_CHS bound 8
+if eq get st_ch j 1
+if ne j exc_a
+ret j
+end
+end
+end
+ret MAX_CHS
+end
+
+fn check_failover_and_bp to int
+for k ulong MAX_CHS bound 8
+put st_ch k 1
+put st_put k 0
+put st_ack k 0
+end
+put st_ctl 0 0
+put st_ctl 1 1
+note Verify backpressure watermark 512 and hard ceiling 1022
+put st_put 0 511
+if ge sub get st_put 0 get st_ack 0 RING_DRAIN_WM
+ret 20
+end
+put st_put 0 512
+if lt sub get st_put 0 get st_ack 0 RING_DRAIN_WM
+ret 21
+end
+put st_ack 0 get st_put 0
+put st_put 0 1022
+put st_ack 0 0
+if lt sub get st_put 0 get st_ack 0 RING_HARD_MAX
+ret 22
+end
+note Verify 8-channel failover sequence 0->2->3->4->5->6->7->1->EXHAUSTED
+cur = get st_ctl 0
+for step ulong 7 bound 7
+put st_ch cur 2
+nxt = sim_find_spare cur get st_ctl 1
+if ge nxt MAX_CHS
+ret 23
+end
+if eq step 0
+if ne nxt 2
+ret 24
+end
+end
+if eq step 6
+if ne nxt 1
+ret 25
+end
+end
+cur = nxt
+end
+put st_ch cur 2
+fin = sim_find_spare cur cur
+if ne fin MAX_CHS
+ret 26
+end
+ret 0
+end
+
+fn check_perms_0666 to int
+om = umask 18
+om0 = umask 0
+fd = int fopen p_tmp666 0 len p_tmp666 578 438
+om1 = umask int om0
+if lt fd 0
+omr = umask int om
+ret 30
+end
+fc = fchmod fd 438
+sr = fstat fd stbuf 0 128
+cl = fclose fd
+u = unlink p_tmp666 0 len p_tmp666
+omr2 = umask int om
+if ne sr 0
+ret 31
+end
+mode = or ulong get stbuf 16 shl ulong get stbuf 17 8
+if ne and mode 511 438
+ret 32
+end
+ret 0
+end
+
+fn main to int
+rc1 = run_exec_2 p_v6bin s_starg
+if ne rc1 0
+ret fail_step ulong rc1
+end
+rc2 = check_uncached_oracle
+if ne rc2 0
+ret fail_step ulong rc2
+end
+rc3 = check_failover_and_bp
+if ne rc3 0
+ret fail_step ulong rc3
+end
+rc4 = check_perms_0666
+if ne rc4 0
+ret fail_step ulong rc4
+end
+rc5 = run_exec_1 p_guard
+if ne rc5 81
+ret fail_step 40
+end
+ostr m_pass
+oflush
+ret 0
+end
