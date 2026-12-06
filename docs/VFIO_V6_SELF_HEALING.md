@@ -27,8 +27,10 @@ Forensic inspection of live `omega-vfio-compute-32g-v5` (`/tmp/omega_vfio_holder
    - Tracks `in_flight = ch_put[ch] - ch_ack[ch]`. At `in_flight >= 512`, injects a per-channel WFI semaphore drain fence (`ch_fifo[ch]+16384/+24576`), updating `ch_ack[ch] = ch_put[ch]` (or triggering automatic failover if wedged!). At `in_flight >= 1022`, fails closed with `st = 24` (`ERR_RING_FULL`).
 3. **Strict Uncached-Window Validation (`krn_raw_pb_check`):**
    - Rejects with distinct `st = 23` (`ERR_CACHED_WIN`) any `pb_va` span or `mark_va` touching or crossing the L2-cached window `[256 MiB, 30 GiB)` before touching `USERD` or doorbell.
-4. **Automatic `0666` Permissions + In-Holder IPC Hygiene:**
+4. **Automatic `0666` Permissions, Pure-`OM-2` Self-OOM Immunity (`-1000`), & In-Holder IPC Hygiene:**
    - `fopen_rw_666` (`umask 0` + `fchmod 438`) on `/dev/shm/omega_vfio_vram.bin`, `/tmp/omega_vfio_kern.shm`, `/tmp/omega_vfio_reflex.shm`, and `/tmp/omega_vfio_ipc.lock`.
+   - `oom_protect_self()` writes `"-1000\n"` to `/proc/self/oom_score_adj` at startup (before pinning VFIO DMA RAM), preventing the Linux OOM killer from ever terminating the VFIO holder under heavy CPU+Lean RAM pressure (which otherwise closes `/dev/vfio/20` and triggers Linux `vfio_pci_core_disable() -> pci_reset_bus()`, causing an `L1340` `MTKID` BERT hardware SoC reset).
+   - `krn_alloc_persist` enables the full `SZ_PERSIST_32G` persistent slice starting at `>= 34 GiB` (`36` GiB or `48` GiB launch), allowing `omega-vfio-compute-32g-v6 36 --reflex` to preserve `[30 GiB, 36 GiB)` uncached (`0x780000000` + `0x7c0000000`) while returning `12 GiB` RAM to Grace CPU builds when needed.
    - Acquire/release `cpufence` around `ksh[8]`/`ksh[16]`, mid-flight client race detection (`ksh[232]`), and live telemetry header at `ksh[208..239]`.
 5. **Isolated Channel Routing & Diagnostics (100% Backward-Compatible):**
    - Existing ops `0..7, 9..11` stay 100% wire-compatible (`KRN_OP_RAW_PB` routes to `active_raw_ch`; `KRN_OP_LAUNCH`/`KRN_OP_PERSIST_RUN` route to isolated `active_rd_ch`).
@@ -40,11 +42,12 @@ Forensic inspection of live `omega-vfio-compute-32g-v5` (`/tmp/omega_vfio_holder
 
 ```sh
 # 1. After clean 1x grub-reboot into 'DGX OS GNU/Linux (Omega VFIO IORT Initrd M2)' + bind_vfio_safe.sh:
+#    Use 48 GiB (default) or 36 GiB (saves 12 GiB RAM for heavy Lean/CPU coexistence while keeping 32 GiB persist + [30,36) GiB uncached):
 sudo -n setsid -f /home/drakestapleton/work/q36-vfio-1pflop/omega-vfio-compute-32g-v6 48 --reflex \
   >/tmp/omega_vfio_holder.log 2>&1 </dev/null
 
-# 2. Verify boot pool & zero-chmod non-root access (no manual chmod 666 required!):
-grep -E "OMEGA_VFIO_V6_POOL_READY|OMEGA_GPU_VFIO_COMPUTE_V6: ALL_PASS|OMEGA_VFIO_HOLDER_READY" /tmp/omega_vfio_holder.log
+# 2. Verify OOM immunity, boot pool & zero-chmod non-root access (no manual chmod 666 required!):
+grep -E "oom_protect_ok|OMEGA_VFIO_V6_POOL_READY|OMEGA_GPU_VFIO_COMPUTE_V6: ALL_PASS|OMEGA_VFIO_HOLDER_READY" /tmp/omega_vfio_holder.log
 ~/.local/bin/gb10-vfio-guard --check-only
 
 # 3. Wrap all live GPU workloads with pure-OM2 flock + pre_tv/post_tv guard:
@@ -61,4 +64,4 @@ sh scripts/build_vfio_v6.sh
 
 See `evidence/VFIO-V6-SELF-HEALING-20261206/RECEIPT.md` and `holder_boot_v6.log`:
 - **Live GB10 Silicon (`PID=163673`, `192 MiB` build):** `verdict: FULL_WORKLOAD_GPU_PASS` (`workload_kind=gemm`, `gemm_shape=16x8x128`, `ctas=48`, `warps=384`, `payload_bytes=51539607552`, `989.65 TFLOP/s`, `channels=8/8`, `4,428` live IPC ops), `MICROKERNEL_SASS_PASS` (`M16` + `REFLEX_10KHZ p50_ns=3777 misses_100us=0`), `XID_DELTA=0`, `NVIDIA_MODS=0`.
-- **Offline Host Verification (`256 MiB` build):** `PASS` (`3/3` `omega-inspector scan --strict CLEAN`, pinned `omc rc=0`, `vfio-v6-selftest PASS`). Live GB10 silicon boot of the `256 MiB` build is `NOT_RUN` (staged atomically for next clean boot without stopping resident `PID=163673`).
+- **Offline Host Verification (`256 MiB` + `oom_score_adj=-1000` build):** `PASS` (`3/3` `omega-inspector scan --strict CLEAN`, pinned `omc rc=0`, `vfio-v6-selftest PASS`, `oom_adj=-1000`). Live GB10 silicon boot of the `256 MiB` + OOM-immune build is `NOT_RUN` (staged atomically for the next coordinated `1x grub-reboot` into `Omega VFIO IORT Initrd M2`).

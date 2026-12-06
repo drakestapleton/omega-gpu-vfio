@@ -31,19 +31,23 @@ Live resident holder `/home/drakestapleton/work/q36-vfio-1pflop/omega-vfio-compu
 
 ---
 
-## 2. Next-Boot `256 MiB` Uncached-Window Polish & Offline Verification
+## 2. Next-Boot `256 MiB` Uncached Window + Pure-`OM-2` OOM Immunity (`-1000`) & Offline Verification
 
-Because the live `192 MiB` silicon run proved that `ERR_CACHED_WIN=23` catches legacy `base_off=64 MiB` clients (`test-vec-vfio`, `q36_serve_vfio`, `q36_head_vfio`) at `192.3 MiB`, `GM_LO_UNCACHED` was bumped from `96` (`192 MiB`) to **`128` (`256 MiB`)** in `src/vfio_compute_v6.om` (giving `63+ MiB` of uncached headroom above `192.3 MiB`), along with fixing the cosmetic `mc_rfx7` double-`0x` prefix (`fault_st=`).
+Two hardening upgrades were built and offline-verified for the next clean boot:
+
+1. **`GM_LO_UNCACHED` `96 -> 128` (`256 MiB`) + `mc_rfx7` Polish:** Because live `PID=163673` (`192 MiB`) proved `ERR_CACHED_WIN=23` catches legacy `base_off=64 MiB` clients (`test-vec-vfio`, `q36_serve_vfio`, `q36_head_vfio`) at `192.3 MiB`, the low GPU-uncached floor was raised to **`256 MiB`** (`63+ MiB` uncached headroom above `192.3 MiB`), alongside fixing the cosmetic `mc_rfx7` double-`0x` prefix (`fault_st=`).
+2. **Pure-`OM-2` `oom_protect_self()` (`/proc/self/oom_score_adj = -1000`) + `36..48 GiB` Persistent Slice:** After `2h 10m` (`06:18Z`–`08:29Z`) of zero-fault, zero-wedge live 48-SM operation (`7,500+` IPC ops, `XID_DELTA=0`), Pi 5 `fleet-watch` signed telemetry (`min_spark.bin` + `events.log seq=3091`) showed Spark RAM surging from `64,154 MiB` (`51.5%`) at `08:23:26Z` to **`119,353 / 124,607 MiB` (`95.8%`, `0 B` swap)** at `08:27:27Z` under simultaneous Lean Mathlib + lattice CPU builds, causing the Linux OOM killer to terminate unprotected `PID=163673` (`48 GiB`, `oom_score_adj=0`) at `~08:29:00Z` -> `vfio_pci_core_disable() -> pci_reset_bus()` (`L1340` `MTKID` BERT hardware SoC reset). Adding `oom_protect_self()` inside `vfio_compute_v6.om` (writing `"-1000\n"` to `/proc/self/oom_score_adj` before pinning DMA RAM) makes the VFIO holder OOM-immune so runaway CPU RAM spikes can never trigger `pci_reset_bus()`, and lowering the `SZ_PERSIST_32G` floor to `34 GiB` allows `36 --reflex` (saving `12 GiB` RAM) alongside default `48 --reflex`.
 
 | Verification Gate (`scripts/build_vfio_v6.sh`) | Status | Observed Result |
 | :--- | :--- | :--- |
-| **`omega-inspector scan --strict --json` (`3/3` sources)** | `PASS` | `CLEAN` (`rc=0`): `vfio_compute_v6.om` (`252` fns, `max_regs=15`, `spill_regs=0`, `decl_after_fn=0`, `witt_xor_guard=0`), `vfio_v6_selftest.om` (`15` fns, `max_regs=11`), `gb10_vfio_guard.om` (`26` fns, `max_regs=14`) |
-| **Pinned `omc` Compilation (`3/3` binaries)** | `PASS` | `bin/omega-vfio-compute-32g-v6` (`238,004` bytes), `bin/vfio-v6-selftest` (`7,052` bytes), `bin/gb10-vfio-guard` (`18,528` bytes) |
-| **Built-In Offline Selftest (`omega-vfio-compute-32g-v6 selftest`)** | `PASS` | `OMEGA_VFIO_PERSIST_SELFTEST: PASS neg_ctrls=7/7`, 8-channel failover `0->2->3->4->5->6->7->1->EXHAUSTED`, timeout/fault failovers, `OMEGA_VFIO_MULTIGIB_SELFTEST: PASS pd0s=128 neg_ctrls=3/3`, `OMEGA_VFIO_V6_SELFTEST: PASS` (including positive `192.3 MiB` legacy check and negative `256 MiB` boundary check) |
+| **`omega-inspector scan --strict --json` (`3/3` sources)** | `PASS` | `CLEAN` (`rc=0`): `vfio_compute_v6.om` (`255` fns, `max_regs=15`, `spill_regs=0`, `decl_after_fn=0`, `witt_xor_guard=0`), `vfio_v6_selftest.om` (`15` fns, `max_regs=11`), `gb10_vfio_guard.om` (`26` fns, `max_regs=14`) |
+| **Pinned `omc` Compilation (`3/3` binaries)** | `PASS` | `bin/omega-vfio-compute-32g-v6` (`241,196` bytes), `bin/vfio-v6-selftest` (`7,052` bytes), `bin/gb10-vfio-guard` (`18,528` bytes) |
+| **Built-In Offline Selftest (`omega-vfio-compute-32g-v6 selftest`)** | `PASS` | `OMEGA_VFIO_PERSIST_SELFTEST: PASS neg_ctrls=7/7`, 8-channel failover `0->2->3->4->5->6->7->1->EXHAUSTED`, timeout/fault failovers, `OMEGA_VFIO_MULTIGIB_SELFTEST: PASS pd0s=128 neg_ctrls=3/3`, `OMEGA_VFIO_V6_SELFTEST: PASS ... oom_adj=-1000` (positive `192.3 MiB` legacy check, negative `256 MiB` boundary check, `oom_write_adj` positive `"-1000\n"` + negative missing-path check) |
+| **Kernel Root `oom_score_adj` Check** | `PASS` | `KERNEL_OOM_ADJ=-1000` verified live on Spark `Linux 7.0.0-1019-nvidia` |
 | **Standalone Host Selftest (`vfio-v6-selftest`)** | `PASS` | `OMEGA_VFIO_V6_HOST_SELFTEST: PASS binary_selftest=0 failover_8ch=ok backpressure=ok uncached_st23=ok perms_0666=ok guard_nc=81` |
-| **Atomic Next-Boot Staging** | `PASS` | Staged via `.tmp` + `chmod 755` + `mv -f` at `/home/drakestapleton/work/q36-vfio-1pflop/omega-vfio-compute-32g-v6` without interrupting resident `PID=163673` |
-| **Live GB10 Silicon Boot of `256 MiB` Build** | `NOT_RUN` | Intentionally deferred to next clean boot so healthy resident live `v6` holder `PID=163673` stays uninterrupted for active overnight 48-SM workloads |
-| **Live Silicon Fault-Injection Channel Failover** | `NOT_RUN` | Intentionally deferred on active production holder `PID=163673`; 8-channel allocation verified live on silicon (`8/8`), failover & pool-exhaustion state machine verified in offline selftest |
+| **Atomic Next-Boot Staging** | `PASS` | Staged via `.tmp` + `chmod 755` + `mv -f` at `/home/drakestapleton/work/q36-vfio-1pflop/omega-vfio-compute-32g-v6` ready for next coordinated `1x grub-reboot` into `Omega VFIO IORT Initrd M2` |
+| **Live GB10 Silicon Boot of `256 MiB` + OOM-Immune Build** | `NOT_RUN` | Deferred until active Spark Lean/CPU builds reach a clean checkpoint for coordinated `1x grub-reboot` into `Omega VFIO IORT Initrd M2` |
+| **Live Silicon Fault-Injection Channel Failover** | `NOT_RUN` | 8-channel allocation verified live on silicon (`8/8`); failover & pool-exhaustion state machine verified in offline selftest |
 
 ---
 
@@ -51,11 +55,11 @@ Because the live `192 MiB` silicon run proved that `ERR_CACHED_WIN=23` catches l
 
 | Artifact | SHA-256 |
 | :--- | :--- |
-| `src/vfio_compute_v6.om` (`256 MiB` source, `6,239` L) | `91f539b5d85eb1be302c028b5d58c9cca1e1bf891dccf5097f68008332461fed` |
+| `src/vfio_compute_v6.om` (`256 MiB` + OOM-immune source, `6,314` L) | `c0d7868c6afea7881eca4344cea49dd254222bfc1816932497bd94a4498e5140` |
 | `src/vfio_v6_selftest.om` (`256 MiB` selftest source) | `d13bb4232ac9d90d9a7765199203b7d03bb40a6c394df8376ef906084c8ded81` |
 | `src/gb10_vfio_guard.om` (live guard source) | `9fababfdcf55e92af956d686a7968b19801face7d3bce6018b7853b02788070e` |
 | `evidence/VFIO-V6-SELF-HEALING-20261206/holder_boot_v6.log` (`PID=163673` live boot log) | `c93e058ebca628e577b182d67c5918d6d513d6fd67db1e3a8946986a4262b8de` |
-| Live running binary (`PID=163673`, `192 MiB`, `/proc/163673/exe`) | `d0cb902df7035007e36df0cbb14af3448d1b1428658ca18e4a023da6c1c1d7fe` |
-| Staged next-boot binary (`256 MiB`, `omega-vfio-compute-32g-v6`, untracked `bin/`) | `b25c913eea06c84fe9fcd4656ae3e34ee9a96f8bcd228ffc9a2c2e0fe9eeab55` |
+| Live-booted binary (`PID=163673`, `192 MiB`, `06:18Z`–`08:29Z`) | `d0cb902df7035007e36df0cbb14af3448d1b1428658ca18e4a023da6c1c1d7fe` |
+| Staged next-boot binary (`256 MiB` + `oom_adj=-1000`, untracked `bin/`) | `9d333484005dde10a3662d863c02447b9de36790861c88c25487a761d3a87d37` |
 | Staged `vfio-v6-selftest` (untracked `bin/`) | `01ee9099a549aa2604a1bbf4e89db8f7f4ed86fb64355bd7882e06309b8cfe6b` |
 | Live deployed `~/.local/bin/gb10-vfio-guard` (untracked `bin/`) | `36e14774db54f0b4ccc854bbd448487e524e2c73d62adcd181c5377b0b49ce0c` |

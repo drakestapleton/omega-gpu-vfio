@@ -311,8 +311,15 @@ text mc_r3d   " d0="
 text mc_r3f   "OMEGA_VFIO_RUNG3_OMMA_SP_168128: FAIL mark=0x"
 text mc_unld  "  gsp_unload_ok mb0="
 text mc_ctl   " cpuctl="
+text p_oom    "/proc/self/oom_score_adj"
+text p_st_oom "/tmp/omega_vfio_v6_st_oom.txt"
+text p_st_bad "/nonexistent_omega_v6_oom_neg_ctrl"
+text s_oom_m  "-1000\n"
+text mc_oomok "  oom_protect_ok adj=-1000\n"
+text mc_oomwn "  oom_protect_warn rc="
+global oombuf uchar 8
 text mc_pass  "OMEGA_GPU_VFIO_COMPUTE_V6: ALL_PASS\n"
-text mc_v6st  "OMEGA_VFIO_V6_SELFTEST: PASS pool=8 failover=ok backpressure=ok uncached_st23=ok perms_0666=ok promote_priv_map=ok\n"
+text mc_v6st  "OMEGA_VFIO_V6_SELFTEST: PASS pool=8 failover=ok backpressure=ok uncached_st23=ok perms_0666=ok oom_adj=-1000 promote_priv_map=ok\n"
 
 fn oput c uchar to void
 n = get olen 0
@@ -2832,7 +2839,7 @@ end
 
 fn krn_alloc_persist to int
 psz = ulong 0
-if ge get g_comp 0 51539607552
+if ge get g_comp 0 36507222016
 psz = SZ_PERSIST_32G
 else
 if ge get g_comp 0 1073741824
@@ -2977,6 +2984,40 @@ if ge fd 0
 fc = fchmod fd 438
 end
 ret fd
+end
+
+fn oom_write_adj path view uchar * flags int to int
+for i ulong 6 bound 8
+put oombuf i get s_oom_m i
+end
+fd = int fopen path 0 len path flags 420
+if lt fd 0
+ret fd
+end
+nw = write fd oombuf 0 6
+fc = fclose fd
+if ne nw 6
+ret neg int 5
+end
+ret 0
+end
+
+fn oom_protect_self to int
+rc = oom_write_adj p_oom 1
+if eq rc 0
+ostr mc_oomok
+oflush
+ret 0
+end
+ostr mc_oomwn
+if lt rc 0
+odec ulong neg int rc
+else
+odec ulong rc
+end
+ostr m_nl
+oflush
+ret rc
 end
 
 fn read_hw_fault to ulong
@@ -5786,6 +5827,36 @@ end
 ret 0
 end
 
+fn v6_st_check_oom to int
+rc = oom_write_adj p_st_oom 577
+if ne rc 0
+ret 68
+end
+for i ulong 8 bound 8
+put oombuf i uchar 0
+end
+fd = int fopen p_st_oom 0 len p_st_oom 0 0
+if lt fd 0
+u = unlink p_st_oom 0 len p_st_oom
+ret 69
+end
+nr = pread fd oombuf 0 6 0
+fc = fclose fd
+u = unlink p_st_oom 0 len p_st_oom
+if ne nr 6
+ret 70
+end
+for j ulong 6 bound 8
+if ne get oombuf j get s_oom_m j
+ret 71
+end
+end
+if ge oom_write_adj p_st_bad 1 0
+ret 72
+end
+ret 0
+end
+
 fn v6_st_check_ipc ksh long to int
 pb_ok = add VA_COMP 528384
 pb_bad = add VA_COMP 272629760
@@ -5949,6 +6020,9 @@ v6_st_setup_sim pm
 rc = v6_st_check_promote
 if eq rc 0
 rc = v6_st_check_perms
+end
+if eq rc 0
+rc = v6_st_check_oom
 end
 if eq rc 0
 rc = v6_st_check_ipc ksh
@@ -6154,6 +6228,7 @@ put mh i 0
 end
 ostr mc_hdr
 oflush
+rc_oom = oom_protect_self
 rc = step_vfio_open
 if ne rc 0
 cleanup
