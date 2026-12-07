@@ -1,0 +1,1326 @@
+om2
+note SPDX-License-Identifier: Apache-2.0
+note vfio_gsp_boot.om -- Rung 2A: 100% Pure Seeded Omega (OM-2) Userspace VFIO GB20B GSP-RM Boot
+note ZERO C, ZERO gcc, ZERO custom .ko, ZERO nvidia.ko. Compiled exclusively by pinned omc.
+note Implements all 580.173.02 SM121/GB20B pre-boot invariants:
+note   1) 9 MSI-X vectors via eventfd + VFIO_DEVICE_SET_IRQS (15214)
+note   2) NV_PFB_FBHUB0_PCIE_FLUSH_SYSMEM_ADDR_{HI,LO} (0x8a1d5c/58) via SMMUv3-mapped page
+note   3) GB20B Profile 2 Arena (GspFwWprMeta, LibosArgs, RMARGS, 4-level .fwimage radix, CrashCat)
+note   4) Pre-queued GspSystemInfo (RPC 72) + 37-key SET_REGISTRY (RPC 73)
+note   5) SEC2 COTv2 (ver=2, 868 B, MCTP 0xc0000000, MSGQ TAIL-before-HEAD ack)
+note   6) statq link -> GSP_INIT_DONE (4097) -> SET_GUEST_SYSTEM_INFO (1) -> GET_GSP_STATIC_INFO (65)
+
+text p_vfio "/dev/vfio/vfio"
+text p_grp  "/dev/vfio/20"
+text p_bdf  "000f:01:00.0"
+text p_bnd  "/aienos/spark-bundle.img"
+text s_fwimg ".fwimage"
+text s_fwsig ".fwsignature_gb20y"
+text s_lognm "LOGINIT|LOGINTR|LOGRM|LOGMNOC|LOGDBG|LOGROOT|LOGKRNL|RMARGS|"
+text s_drv_v "580.173.02"
+text s_drv_b "r580_00-0"
+text s_os_t  "Linux"
+text hexdig "0123456789abcdef"
+
+text m_hdr  "OMEGA_GPU_VFIO_RUNG2A: start\n"
+text m_vfio "  vfio_ok dfd="
+text m_msix " msix_9_ok=1 bar0=64MiB\n"
+text m_flsh "  sysmem_flush_ok hi="
+text m_fl2  " lo="
+text m_bnd  "  bundle_ok fwimage="
+text m_bnd2 " sig="
+text m_bnd3 " bl="
+text m_bnd4 " fmc="
+text m_arn  "  arena_ok used="
+text m_arn2 " reg_bytes="
+text m_sec  "  sec2_cot_ok cmd="
+text m_sec2 " err="
+text m_sec3 " polls="
+text m_lnk  "  statq_linked polls="
+text m_msg  "  rx_rpc fn="
+text m_res  " res="
+text m_len  " len="
+text m_pass "OMEGA_GPU_VFIO_RUNG2A: PASS chip=GB20B sec2_cot_err=0 gsp_init_done=0 guest_info=0 static_info=0\n"
+text m_fail "OMEGA_GPU_VFIO_RUNG2A: FAIL step="
+text m_rc   " rc="
+text m_diag "  DIAG boot0="
+text m_d2   " boot42="
+text m_d3   " mb0="
+text m_d4   " cpuctl="
+text m_d5   " wfl0="
+text m_d6   " fault="
+text m_nl   "\n"
+
+note 37 Window-0 proven GB20B SET_REGISTRY DWORD keys
+text rk00 "GrdmaPciTopoCheckOverride"
+text rk01 "CreateImexChannel0"
+text rk02 "ImexChannelCount"
+text rk03 "DmaRemapPeerMmio"
+text rk04 "OpenRmEnableUnsupportedGpus"
+text rk05 "EnableDbgBreakpoint"
+text rk06 "RmNvlinkBandwidthLinkCount"
+text rk07 "EnableGpuFirmwareLogs"
+text rk08 "EnableGpuFirmware"
+text rk09 "EnableResizableBar"
+text rk10 "EnablePCIERelaxedOrderingMode"
+text rk11 "RegisterPCIDriver"
+text rk12 "DynamicPowerManagementVideoMemoryThreshold"
+text rk13 "DynamicPowerManagement"
+text rk14 "S0ixPowerManagementVideoMemoryThreshold"
+text rk15 "EnableS0ixPowerManagement"
+text rk16 "PreserveVideoMemoryAllocations"
+text rk17 "RmProfilingAdminOnly"
+text rk18 "NvLinkDisable"
+text rk19 "EnableUserNUMAManagement"
+text rk20 "EnableStreamMemOPs"
+text rk21 "IgnoreMMIOCheck"
+text rk22 "VMallocHeapMaxSize"
+text rk23 "KMallocHeapMaxSize"
+text rk24 "MemoryPoolSize"
+text rk25 "EnablePCIeGen3"
+text rk26 "EnableMSI"
+text rk27 "UsePageAttributeTable"
+text rk28 "InitializeSystemMemoryAllocations"
+text rk29 "DeviceFileMode"
+text rk30 "DeviceFileGID"
+text rk31 "DeviceFileUID"
+text rk32 "ModifyDeviceFiles"
+text rk33 "RmLogonRC"
+text rk34 "ResmanDebugLevel"
+text rk35 "RMForcePcieConfigSave"
+text rk36 "RMSecBusResetEnable"
+
+const IOVA_FLUSH  ulong 0x400000000
+const IOVA_NOTIFY ulong 0x400010000
+const IOVA_ARENA  ulong 0x401000000
+const IOVA_HEAP   ulong 0x410000000
+const SZ_ARENA    ulong 83886080
+const SZ_HEAP     ulong 139460608
+
+const OFF_SCR5E0  ulong 0x000005e0
+const OFF_GSPMB0  ulong 0x00110040
+const OFF_GSPWFL0 ulong 0x00110094
+const OFF_GSPQH0  ulong 0x00110c00
+const OFF_GSPCTL  ulong 0x00111388
+const OFF_SECEMC  ulong 0x00840ac0
+const OFF_SECEMD  ulong 0x00840ac4
+const OFF_SECQH0  ulong 0x00840c00
+const OFF_SECQT0  ulong 0x00840c04
+const OFF_SECMH0  ulong 0x00840c80
+const OFF_SECMT0  ulong 0x00840c84
+const OFF_FLSHLO  ulong 0x008a1d58
+const OFF_FLSHHI  ulong 0x008a1d5c
+const OFF_FAULT   ulong 0x00b83094
+
+const WPR_MAGIC   ulong 0xdc3aae21371a60b3
+
+global obuf uchar 4096
+global olen ulong 1
+global vbuf uchar 256
+note fds: 0=cfd, 1=gfd, 2=dfd, 3=bfd
+global fds int 4
+global efds int 9
+note mh: 0=bar0, 1=flush, 2=notify, 3=arena, 4=heap
+global mh long 8
+note bnd: kind 1..6 file off & size; 10=fwimg_off, 11=fwimg_sz, 12=fwsig_off, 13=fwsig_sz
+global boff ulong 16
+global bsz  ulong 16
+note arena slot offsets & sizes (0..17)
+global aoff ulong 18
+global asz  ulong 18
+global aused ulong 1
+global alvl ulong 4
+global anp  ulong 4
+note queue tracking: 0=cmd_off, 1=stat_off, 2=tx_elem, 3=rx_elem, 4=rpc_seq, 5=rx_rdptr, 6=cmd_wrptr
+global qst ulong 8
+global cbuf uchar 65536
+global toc uchar 4096
+global shbuf uchar 4096
+global cot uchar 1024
+global srep uchar 1024
+global pay uchar 8192
+global sibuf uchar 936
+global regbuf uchar 4096
+global rxmsg uchar 16384
+
+fn oput c uchar to void
+n = get olen 0
+if lt n 4096
+put obuf n c
+put olen 0 add n 1
+end
+end
+
+fn ostr s view uchar * to void
+for i ulong len s
+oput get s i
+end
+end
+
+fn odec v ulong to void
+d = new uchar 24 0
+n = ulong 0
+x = v
+put d n uchar add rem x 10 48
+n = add n 1
+x = div x 10
+while gt x 0 bound 24
+put d n uchar add rem x 10 48
+n = add n 1
+x = div x 10
+end
+while gt n 0 bound 24
+n = sub n 1
+oput get d n
+end
+end
+
+fn osdec v long to void
+if lt v 0
+oput 45
+odec ulong sub 0 v
+else
+odec ulong v
+end
+end
+
+fn ohex32 v ulong to void
+oput 48
+oput 120
+for i ulong 8
+sh = mul sub 7 i 4
+oput get hexdig and shr v sh 15
+end
+end
+
+fn oflush to void
+n = get olen 0
+if gt n 0
+r = write 1 obuf 0 n
+put olen 0 0
+end
+end
+
+fn vwr32 off ulong v ulong to void
+for i ulong 4
+put vbuf add off i uchar and shr v mul i 8 255
+end
+end
+
+fn vwr64 off ulong v ulong to void
+for i ulong 8
+put vbuf add off i uchar and shr v mul i 8 255
+end
+end
+
+fn vrd32 off ulong to ulong
+v = ulong 0
+for i ulong 4
+v = or v shl ulong get vbuf add off i mul i 8
+end
+ret v
+end
+
+fn vzspan off ulong n ulong to void
+for i ulong n
+put vbuf add off i 0
+end
+end
+
+fn gb_byte sel ulong off ulong to ulong
+if eq sel 0
+ret ulong get toc off
+end
+if eq sel 1
+ret ulong get cbuf off
+end
+if eq sel 2
+ret ulong get shbuf off
+end
+if eq sel 3
+ret ulong get cot off
+end
+if eq sel 4
+ret ulong get srep off
+end
+if eq sel 5
+ret ulong get pay off
+end
+ret ulong get rxmsg off
+end
+
+fn brd32 sel ulong off ulong to ulong
+v = ulong 0
+for i ulong 4
+v = or v shl gb_byte sel add off i mul i 8
+end
+ret v
+end
+
+fn brd64 sel ulong off ulong to ulong
+v = ulong 0
+for i ulong 8
+v = or v shl gb_byte sel add off i mul i 8
+end
+ret v
+end
+
+fn brd16 sel ulong off ulong to ulong
+ret or gb_byte sel off shl gb_byte sel add off 1 8
+end
+
+fn bar_r32 off ulong to ulong
+ret mapget get mh 0 off 4
+end
+
+fn bar_w32 off ulong v ulong to void
+r = mapset get mh 0 off 4 v
+end
+
+fn arn_w8 off ulong v ulong to void
+al = and off not ulong 3
+sh = mul and off 3 8
+cur = mapget get mh 3 al 4
+msk = not shl ulong 255 sh
+nv = or and cur msk shl and v 255 sh
+r = mapset get mh 3 al 4 nv
+end
+
+fn arn_w32 off ulong v ulong to void
+r = mapset get mh 3 off 4 v
+end
+
+fn arn_w64 off ulong v ulong to void
+r = mapset get mh 3 off 8 v
+end
+
+fn arn_r32 off ulong to ulong
+ret mapget get mh 3 off 4
+end
+
+fn arn_r8 off ulong to ulong
+al = and off not ulong 3
+sh = mul and off 3 8
+ret and shr mapget get mh 3 al 4 sh 255
+end
+
+fn dump_diag to void
+if gt get mh 0 0
+ostr m_diag
+ohex32 bar_r32 0
+ostr m_d2
+ohex32 bar_r32 0xa00
+ostr m_d3
+ohex32 bar_r32 OFF_GSPMB0
+ostr m_d4
+ohex32 bar_r32 OFF_GSPCTL
+ostr m_d5
+ohex32 bar_r32 OFF_GSPWFL0
+ostr m_d6
+ohex32 bar_r32 OFF_FAULT
+ostr m_nl
+oflush
+end
+end
+
+fn fail step ulong rc long to int
+ostr m_fail
+odec step
+ostr m_rc
+osdec rc
+ostr m_nl
+oflush
+dump_diag
+ret int step
+end
+
+fn dma_map cfd int h long iova ulong to long
+vzspan 0 32
+vwr32 4 3
+vwr64 8 ulong h
+vwr64 16 iova
+ret vfioctl cfd uint 15217 vbuf 0 32
+end
+
+fn dma_unmap cfd int iova ulong sz ulong to long
+vzspan 0 24
+vwr32 4 0
+vwr64 8 iova
+vwr64 16 sz
+ret vfioctl cfd uint 15218 vbuf 0 24
+end
+
+fn cleanup to void
+dfd = get fds 2
+cfd = get fds 0
+if ge dfd 0
+vzspan 0 20
+vwr32 0 20
+vwr32 4 33
+vwr32 8 2
+vwr32 12 0
+vwr32 16 0
+r = vfioirq dfd uint 15214 vbuf 0 20
+end
+for i ulong 9
+if ge get efds i 0
+c = fclose get efds i
+put efds i neg int 1
+end
+end
+if ge cfd 0
+if gt get mh 4 0
+r = dma_unmap cfd IOVA_HEAP SZ_HEAP
+end
+if gt get mh 3 0
+r = dma_unmap cfd IOVA_ARENA SZ_ARENA
+end
+if gt get mh 2 0
+r = dma_unmap cfd IOVA_NOTIFY 4096
+end
+if gt get mh 1 0
+r = dma_unmap cfd IOVA_FLUSH 4096
+end
+end
+for k ulong 5
+if gt get mh k 0
+d = mapdrop get mh k
+put mh k 0
+end
+end
+for j ulong 4
+if ge get fds j 0
+c = fclose get fds j
+put fds j neg int 1
+end
+end
+end
+
+fn step_vfio_open to int
+cfd = int fopen p_vfio 0 len p_vfio 2 0
+if lt cfd 0
+ret fail 1 long cfd
+end
+put fds 0 cfd
+if ne vfioctl cfd uint 15204 vbuf 0 0 0
+ret fail 2 neg long 1
+end
+gfd = int fopen p_grp 0 len p_grp 2 0
+if lt gfd 0
+ret fail 3 long gfd
+end
+put fds 1 gfd
+vzspan 0 8
+vwr32 0 ulong cfd
+r = vfioctl gfd uint 15208 vbuf 0 4
+if lt r 0
+ret fail 4 r
+end
+vzspan 0 8
+vwr32 0 3
+r = vfioctl cfd uint 15206 vbuf 0 4
+if lt r 0
+ret fail 5 r
+end
+dfd = int vfioctl gfd uint 15210 p_bdf 0 len p_bdf
+if lt dfd 0
+ret fail 6 long dfd
+end
+put fds 2 dfd
+vzspan 64 32
+vwr32 72 0
+r = vfioctl dfd uint 15212 vbuf 64 32
+if lt r 0
+ret fail 7 r
+end
+bar = vfiomapw dfd vbuf 64 32
+if le bar 0
+ret fail 8 bar
+end
+put mh 0 bar
+if or ne bar_r32 0 0x1bb000a1 ne bar_r32 0xa00 0x1bba1000
+ret fail 9 long bar_r32 0
+end
+if ne bar_r32 OFF_SCR5E0 0xff
+ret fail 10 long bar_r32 OFF_SCR5E0
+end
+note Enable 9 MSI-X vectors via eventfd + VFIO_DEVICE_SET_IRQS (flags=36, index=2, count=9)
+vzspan 0 64
+vwr32 0 56
+vwr32 4 36
+vwr32 8 2
+vwr32 12 0
+vwr32 16 9
+for i ulong 9
+ef = int eventfd uint 0
+if lt ef 0
+ret fail 11 long ef
+end
+put efds i ef
+vwr32 add 20 mul i 4 ulong ef
+end
+r = vfioirq dfd uint 15214 vbuf 0 56
+if lt r 0
+ret fail 12 r
+end
+ostr m_vfio
+osdec long dfd
+ostr m_msix
+oflush
+ret 0
+end
+
+fn step_dma_and_flush to int
+cfd = get fds 0
+h1 = mapnew neg int 1 0 4096 3 34
+if le h1 0
+ret fail 13 h1
+end
+put mh 1 h1
+r = dma_map cfd h1 IOVA_FLUSH
+if ne r 0
+ret fail 14 r
+end
+h2 = mapnew neg int 1 0 4096 3 34
+if le h2 0
+ret fail 15 h2
+end
+put mh 2 h2
+r = dma_map cfd h2 IOVA_NOTIFY
+if ne r 0
+ret fail 16 r
+end
+h3 = mapnew neg int 1 0 SZ_ARENA 3 34
+if le h3 0
+ret fail 17 h3
+end
+put mh 3 h3
+r = dma_map cfd h3 IOVA_ARENA
+if ne r 0
+ret fail 18 r
+end
+h4 = mapnew neg int 1 0 SZ_HEAP 3 34
+if le h4 0
+ret fail 19 h4
+end
+put mh 4 h4
+r = dma_map cfd h4 IOVA_HEAP
+if ne r 0
+ret fail 20 r
+end
+note Program NV_PFB_FBHUB0_PCIE_FLUSH_SYSMEM_ADDR_HI/LO (0x8a1d5c / 0x8a1d58)
+bar_w32 OFF_FLSHHI and shr IOVA_FLUSH 32 0x000fffff
+bar_w32 OFF_FLSHLO and IOVA_FLUSH 0xffffff00
+cpufence
+ostr m_flsh
+ohex32 bar_r32 OFF_FLSHHI
+ostr m_fl2
+ohex32 bar_r32 OFF_FLSHLO
+ostr m_nl
+oflush
+ret 0
+end
+
+fn str_eq_at off ulong pat view uchar * to bool
+pl = len pat
+for i ulong pl
+if ne get shbuf add off i get pat i
+ret false
+end
+end
+ret eq get shbuf add off pl 0
+end
+
+fn parse_gsp_elf to int
+bfd = get fds 3
+gbase = get boff 1
+r = pread bfd cbuf 0 64 long gbase
+if ne r 64
+ret fail 25 r
+end
+shoff = brd64 1 40
+shnum = brd16 1 60
+shstr = brd16 1 62
+if or ne brd16 1 58 64 or eq shnum 0 gt shnum 64
+ret fail 26 long shnum
+end
+r = pread bfd cbuf 0 mul shnum 64 long add gbase shoff
+if ne r long mul shnum 64
+ret fail 27 r
+end
+stroff = brd64 1 add mul shstr 64 24
+strsz = brd64 1 add mul shstr 64 32
+if or eq strsz 0 gt strsz 4096
+ret fail 28 long strsz
+end
+r = pread bfd shbuf 0 strsz long add gbase stroff
+if ne r long strsz
+ret fail 29 r
+end
+for s ulong shnum bound 64
+so = mul s 64
+noff = brd32 1 so
+if lt noff strsz
+if str_eq_at noff s_fwimg
+put boff 10 add gbase brd64 1 add so 24
+put bsz 10 brd64 1 add so 32
+end
+if str_eq_at noff s_fwsig
+put boff 12 add gbase brd64 1 add so 24
+put bsz 12 brd64 1 add so 32
+end
+end
+end
+ret 0
+end
+
+fn step_parse_bundle to int
+bfd = int fopen p_bnd 0 len p_bnd 0 0
+if lt bfd 0
+ret fail 21 long bfd
+end
+put fds 3 bfd
+r = pread bfd toc 0 4096 0
+if ne r 4096
+ret fail 22 r
+end
+cnt = brd32 0 16
+if or lt cnt 6 gt cnt 8
+ret fail 23 long cnt
+end
+for i ulong cnt bound 8
+eo = add 32 mul i 64
+k = brd32 0 eo
+if and ge k 1 le k 6
+put boff k brd64 0 add eo 8
+put bsz k brd64 0 add eo 16
+end
+end
+if or ne get bsz 2 212992 ne get bsz 3 212296
+ret fail 24 long get bsz 2
+end
+rc = parse_gsp_elf
+if ne rc 0
+ret rc
+end
+if or eq get bsz 10 0 ne get bsz 12 4096
+ret fail 30 long get bsz 10
+end
+ostr m_bnd
+odec get bsz 10
+ostr m_bnd2
+odec get bsz 12
+ostr m_bnd3
+odec get bsz 2
+ostr m_bnd4
+odec get bsz 3
+ostr m_nl
+oflush
+ret 0
+end
+
+fn atake k ulong n ulong to bool
+sz = and add n 4095 not ulong 4095
+u = get aused 0
+if gt add u sz SZ_ARENA
+ret false
+end
+put aoff k u
+put asz k n
+put aused 0 add u sz
+ret true
+end
+
+fn aiova k ulong to ulong
+ret add IOVA_ARENA get aoff k
+end
+
+fn stream_file_to_arena foff ulong aoff_dst ulong n ulong to bool
+bfd = get fds 3
+done = ulong 0
+while lt done n bound 2048
+chunk = sub n done
+if gt chunk 65536
+chunk = ulong 65536
+end
+r = pread bfd cbuf 0 chunk long add foff done
+if ne r long chunk
+ret false
+end
+pos = ulong 0
+while lt pos chunk bound 8192
+if and eq and pos 7 0 ge sub chunk pos 8
+arn_w64 add add aoff_dst done pos brd64 1 pos
+pos = add pos 8
+else
+arn_w8 add add aoff_dst done pos ulong get cbuf pos
+pos = add pos 1
+end
+end
+done = add done chunk
+end
+ret true
+end
+
+fn si_w8 o ulong v ulong to void
+put sibuf o uchar and v 255
+end
+
+fn si_w32 o ulong v ulong to void
+for i ulong 4
+put sibuf add o i uchar and shr v mul i 8 255
+end
+end
+
+fn si_w64 o ulong v ulong to void
+for i ulong 8
+put sibuf add o i uchar and shr v mul i 8 255
+end
+end
+
+fn build_sysinfo to void
+for i ulong 936
+put sibuf i 0
+end
+si_w64 0 0x24000000
+si_w64 16 0x24700000
+si_w64 32 0x0f00000100
+si_w64 48 IOVA_NOTIFY
+si_w64 56 7
+si_w64 72 0x1000000000000
+si_w32 80 0x92000
+si_w32 84 0x1000
+si_w32 88 0x2e1210de
+si_w32 92 0x10de
+si_w32 96 0xa1
+si_w8 104 3
+si_w64 112 0x1088020c1
+si_w32 120 0x106d
+si_w8 125 1
+si_w8 126 1
+si_w8 137 1
+si_w8 160 1
+si_w32 164 0xffff
+si_w32 168 64
+si_w32 236 0x59
+si_w32 828 0x59
+si_w32 836 4
+si_w8 897 1
+si_w32 900 0x457901
+si_w8 908 1
+si_w64 920 4096
+si_w8 931 1
+end
+
+fn reg_w32 o ulong v ulong to void
+for i ulong 4
+put regbuf add o i uchar and shr v mul i 8 255
+end
+end
+
+fn reg_add idx ulong pos ulong key view uchar * val ulong to ulong
+eo = add 8 mul idx 16
+reg_w32 eo pos
+put regbuf add eo 4 1
+reg_w32 add eo 8 val
+reg_w32 add eo 12 0
+kl = len key
+for i ulong kl
+put regbuf add pos i get key i
+end
+put regbuf add pos kl 0
+ret add add pos kl 1
+end
+
+fn build_registry_37 to ulong
+for i ulong 4096
+put regbuf i 0
+end
+reg_w32 4 37
+p = ulong 600
+p = reg_add 0 p rk00 0
+p = reg_add 1 p rk01 0
+p = reg_add 2 p rk02 2048
+p = reg_add 3 p rk03 1
+p = reg_add 4 p rk04 1
+p = reg_add 5 p rk05 0
+p = reg_add 6 p rk06 0
+p = reg_add 7 p rk07 2
+p = reg_add 8 p rk08 18
+p = reg_add 9 p rk09 0
+p = reg_add 10 p rk10 0
+p = reg_add 11 p rk11 1
+p = reg_add 12 p rk12 200
+p = reg_add 13 p rk13 3
+p = reg_add 14 p rk14 256
+p = reg_add 15 p rk15 0
+p = reg_add 16 p rk16 1
+p = reg_add 17 p rk17 0
+p = reg_add 18 p rk18 0
+p = reg_add 19 p rk19 1
+p = reg_add 20 p rk20 0
+p = reg_add 21 p rk21 0
+p = reg_add 22 p rk22 0
+p = reg_add 23 p rk23 0
+p = reg_add 24 p rk24 0
+p = reg_add 25 p rk25 0
+p = reg_add 26 p rk26 1
+p = reg_add 27 p rk27 0xffffffff
+p = reg_add 28 p rk28 1
+p = reg_add 29 p rk29 438
+p = reg_add 30 p rk30 0
+p = reg_add 31 p rk31 0
+p = reg_add 32 p rk32 1
+p = reg_add 33 p rk33 1
+p = reg_add 34 p rk34 0xffffffff
+p = reg_add 35 p rk35 1
+p = reg_add 36 p rk36 1
+reg_w32 0 p
+ret p
+end
+
+fn cmdq_init to void
+co = get qst 0
+arn_w32 add co 4 262144
+arn_w32 add co 8 4096
+arn_w32 add co 12 63
+arn_w32 add co 20 1
+arn_w32 add co 24 32
+arn_w32 add co 28 4096
+put qst 2 0
+put qst 3 0
+put qst 4 0
+put qst 5 0
+put qst 6 0
+end
+
+fn pay_w32 o ulong v ulong to void
+for i ulong 4
+put pay add o i uchar and shr v mul i 8 255
+end
+end
+
+fn cmdq_push_ring elems ulong ring_db bool to void
+co = get qst 0
+wr = get qst 6
+for e ulong elems bound 8
+slot = rem add wr e 63
+dst = add co add 4096 mul slot 4096
+src = mul e 4096
+off = ulong 0
+while lt off 4096 bound 512
+arn_w64 add dst off brd64 5 add src off
+off = add off 8
+end
+end
+cpufence
+nwr = rem add wr elems 63
+put qst 6 nwr
+arn_w32 add co 64 nwr
+cpufence
+if ring_db
+bar_w32 OFF_GSPQH0 0
+cpufence
+end
+end
+
+fn cmdq_send fn_id ulong plen ulong is_sync bool ring_db bool to void
+total = add 80 plen
+elems = div add total 4095 4096
+if eq elems 0
+elems = ulong 1
+end
+totb = mul elems 4096
+seq = ulong 0
+if is_sync
+seq = add get qst 4 1
+put qst 4 seq
+end
+tx = get qst 2
+put qst 2 add tx 1
+for i ulong 80
+put pay i 0
+end
+for i ulong sub totb total
+put pay add total i 0
+end
+pay_w32 36 tx
+pay_w32 40 elems
+pay_w32 48 0x03000000
+pay_w32 52 0x43505256
+pay_w32 56 add 32 plen
+pay_w32 60 fn_id
+pay_w32 64 0xffffffff
+pay_w32 68 0xffffffff
+pay_w32 72 seq
+ck = ulong 0
+pos = ulong 0
+while lt pos totb bound 4096
+ck = xor ck brd32 5 pos
+pos = add pos 4
+end
+pay_w32 32 ck
+cmdq_push_ring elems ring_db
+end
+
+fn build_cot_pkt to void
+for i ulong 1024
+put cot i 0
+end
+note MCTP SOM|EOM=0xc0000000, NVDM=0x1410de7e, ver=2, size=860
+put cot 3 0xc0
+put cot 4 0x7e
+put cot 5 0xde
+put cot 6 0x10
+put cot 7 0x14
+put cot 8 2
+put cot 10 0x5c
+put cot 11 0x03
+fmc_pa = aiova 14
+for i ulong 8
+put cot add 12 i uchar and shr fmc_pa mul i 8 255
+end
+bfd = get fds 3
+r = pread bfd cot 44 48 long get boff 4
+r = pread bfd cot 92 384 long get boff 5
+r = pread bfd cot 476 384 long get boff 6
+fp_pa = aiova 15
+for i ulong 8
+put cot add 860 i uchar and shr fp_pa mul i 8 255
+end
+end
+
+fn arena_write_logs to void
+lpos = ulong 0
+for i ulong 8
+id = ulong 0
+while ne get s_lognm lpos 124 bound 8
+id = or shl id 8 ulong get s_lognm lpos
+lpos = add lpos 1
+end
+lpos = add lpos 1
+sk = add i 2
+if eq i 7
+sk = ulong 9
+end
+eo = add get aoff 1 mul i 32
+arn_w64 eo id
+arn_w64 add eo 8 aiova sk
+arn_w64 add eo 16 get asz sk
+arn_w8 add eo 24 1
+arn_w8 add eo 25 1
+end
+for i ulong 7
+sk = add i 2
+np = div get asz sk 4096
+lo = get aoff sk
+lio = aiova sk
+for j ulong np bound 32
+arn_w64 add lo add 8 mul j 8 add lio mul j 4096
+end
+end
+end
+
+fn arena_write_fixed isz ulong to void
+ro = get aoff 9
+arn_w64 ro aiova 10
+arn_w32 add ro 8 129
+arn_w64 add ro 16 4096
+arn_w64 add ro 24 266240
+arn_w32 add ro 44 0
+arn_w8 add ro 48 1
+arn_w64 add ro 72 IOVA_HEAP
+arn_w64 add ro 80 SZ_HEAP
+fo = get aoff 15
+arn_w32 fo 0
+arn_w32 add fo 8 2
+arn_w32 add fo 12 256
+arn_w64 add fo 16 aiova 0
+arn_w8 add fo 36 1
+arn_w32 add fo 40 2
+arn_w64 add fo 48 aiova 1
+wo = get aoff 0
+arn_w64 wo WPR_MAGIC
+arn_w64 add wo 8 1
+arn_w64 add wo 16 aiova 11
+arn_w64 add wo 24 isz
+arn_w64 add wo 32 aiova 12
+arn_w64 add wo 40 get bsz 2
+arn_w64 add wo 48 0xf000
+arn_w64 add wo 56 0x0a00
+arn_w64 add wo 64 0
+arn_w64 add wo 72 aiova 13
+arn_w64 add wo 80 4096
+arn_w64 add wo 128 SZ_HEAP
+arn_w64 add wo 224 aiova 17
+arn_w64 add wo 232 4096
+end
+
+fn arena_fill_radix rbase ulong rio ulong to void
+for lvl ulong 3
+l0 = get alvl lvl
+l1 = get alvl add lvl 1
+cnt_n = get anp add lvl 1
+for j ulong cnt_n bound 32768
+arn_w64 add rbase add l0 mul j 8 add rio add l1 mul j 4096
+end
+end
+end
+
+fn arena_build_radix isz ulong to int
+put anp 3 div add isz 4095 4096
+for j ulong 3
+ii = sub 3 j
+put anp sub ii 1 add div sub get anp ii 1 512 1
+end
+put alvl 0 0
+for i ulong 3
+put alvl add i 1 add get alvl i mul get anp i 4096
+end
+rsz = add get alvl 3 mul get anp 3 4096
+if not atake 11 rsz
+ret fail 32 neg long 1
+end
+arena_fill_radix get aoff 11 aiova 11
+if not stream_file_to_arena get boff 10 add get aoff 11 get alvl 3 isz
+ret fail 33 neg long 1
+end
+ret 0
+end
+
+fn step_build_arena to int
+put aused 0 0
+if not atake 0 4096
+ret fail 31 neg long 1
+end
+put asz 0 256
+if not atake 1 4096
+ret fail 31 neg long 2
+end
+for i ulong 7
+lsz = ulong 65536
+if eq i 5
+lsz = ulong 4096
+end
+if not atake add i 2 lsz
+ret fail 31 neg long 3
+end
+end
+if not atake 9 4096
+ret fail 31 neg long 4
+end
+if not atake 10 528384
+ret fail 31 neg long 5
+end
+put qst 0 add get aoff 10 4096
+put qst 1 add get qst 0 262144
+p10 = get aoff 10
+p10_io = aiova 10
+for i ulong 129
+arn_w64 add p10 mul i 8 add p10_io mul i 4096
+end
+rc = arena_build_radix get bsz 10
+if ne rc 0
+ret rc
+end
+if not atake 12 get bsz 2
+ret fail 34 neg long 1
+end
+if not stream_file_to_arena get boff 2 get aoff 12 get bsz 2
+ret fail 34 neg long 2
+end
+if not atake 13 4096
+ret fail 35 neg long 1
+end
+if not stream_file_to_arena get boff 12 get aoff 13 4096
+ret fail 35 neg long 2
+end
+if not atake 14 get bsz 3
+ret fail 36 neg long 1
+end
+if not stream_file_to_arena get boff 3 get aoff 14 get bsz 3
+ret fail 36 neg long 2
+end
+if not atake 15 4096
+ret fail 37 neg long 1
+end
+put asz 15 88
+if not atake 17 4096
+ret fail 38 neg long 1
+end
+arena_write_logs
+arena_write_fixed get bsz 10
+cmdq_init
+build_sysinfo
+for i ulong 936
+put pay add 80 i get sibuf i
+end
+cmdq_send 72 936 false false
+rlen = build_registry_37
+for i ulong rlen bound 4096
+put pay add 80 i get regbuf i
+end
+cmdq_send 73 rlen false false
+build_cot_pkt
+cpufence
+ostr m_arn
+odec get aused 0
+ostr m_arn2
+odec rlen
+ostr m_nl
+oflush
+ret 0
+end
+
+fn sec2_send_cot to int
+ok = false
+for i ulong 100000
+if eq bar_r32 OFF_SECQH0 bar_r32 OFF_SECQT0
+ok = true
+break
+end
+cpurelax
+end
+if not ok
+ret fail 40 neg long 1
+end
+bar_w32 OFF_SECEMC 0x01000000
+for i ulong 217
+bar_w32 OFF_SECEMD brd32 3 mul i 4
+end
+bar_w32 OFF_SECQT0 864
+bar_w32 OFF_SECQH0 0
+cpufence
+ret 0
+end
+
+fn sec2_read_emem n ulong to void
+bar_w32 OFF_SECEMC 0x02000000
+cnt = div n 4
+for i ulong cnt bound 256
+v = bar_r32 OFF_SECEMD
+base = mul i 4
+put srep base uchar and v 255
+put srep add base 1 uchar and shr v 8 255
+put srep add base 2 uchar and shr v 16 255
+put srep add base 3 uchar and shr v 24 255
+end
+end
+
+fn sec2_poll_msgq to long
+for p ulong 5000
+if ne bar_r32 OFF_SECMH0 bar_r32 OFF_SECMT0
+ret long p
+end
+w = waitio get efds 0 1 1000000
+end
+ret neg long 1
+end
+
+fn step_sec2_boot to int
+rc = sec2_send_cot
+if ne rc 0
+ret rc
+end
+polls = sec2_poll_msgq
+if lt polls 0
+ret fail 41 polls
+end
+mh0 = bar_r32 OFF_SECMH0
+n = add sub bar_r32 OFF_SECMT0 mh0 4
+if or lt n 20 gt n 1024
+ret fail 42 long n
+end
+sec2_read_emem n
+bar_w32 OFF_SECMT0 mh0
+bar_w32 OFF_SECMH0 mh0
+cpufence
+cmd = brd32 4 12
+ec = brd32 4 16
+ostr m_sec
+ohex32 cmd
+ostr m_sec2
+ohex32 ec
+ostr m_sec3
+odec ulong polls
+ostr m_nl
+oflush
+if or ne cmd 0x14 ne ec 0
+ret fail 43 long ec
+end
+ret 0
+end
+
+fn statq_copy_slot src ulong dst ulong to void
+for o ulong 4096 bound 4096
+put rxmsg add dst o uchar arn_r8 add src o
+end
+end
+
+fn statq_read_one to long
+so = get qst 1
+wr = arn_r32 add so 64
+rd = get qst 5
+if eq wr rd
+ret 0
+end
+cpufence
+e0 = add so add 4096 mul rd 4096
+ecnt = arn_r32 add e0 40
+if or eq ecnt 0 gt ecnt 4
+ret neg long 1
+end
+for e ulong ecnt bound 4
+slot = rem add rd e 63
+statq_copy_slot add so add 4096 mul slot 4096 mul e 4096
+end
+nrd = rem add rd ecnt 63
+put qst 5 nrd
+arn_w32 add so 128 nrd
+cpufence
+ret long ecnt
+end
+
+fn wait_for_rpc want_fn ulong to int
+for p ulong 15000
+r = statq_read_one
+if lt r 0
+ret fail 51 r
+end
+if gt r 0
+fn_id = brd32 6 60
+res = brd32 6 64
+rlen = brd32 6 56
+ostr m_msg
+odec fn_id
+ostr m_res
+ohex32 res
+ostr m_len
+odec rlen
+ostr m_nl
+oflush
+if eq fn_id want_fn
+if ne res 0
+ret fail 52 long res
+end
+ret 0
+end
+else
+w = waitio get efds 0 1 1000000
+end
+end
+ret fail 53 neg long 11
+end
+
+fn send_guest_info to void
+for i ulong 792
+put pay add 80 i 0
+end
+pay_w32 80 43
+pay_w32 84 19
+pay_w32 88 len s_drv_v
+pay_w32 92 len s_drv_b
+pay_w32 96 len s_os_t
+for i ulong len s_drv_v
+put pay add 104 i get s_drv_v i
+end
+for i ulong len s_drv_b
+put pay add 360 i get s_drv_b i
+end
+for i ulong len s_os_t
+put pay add 616 i get s_os_t i
+end
+cmdq_send 1 792 true true
+end
+
+fn step_gsp_handshake to int
+so = get qst 1
+linked = false
+lpolls = ulong 0
+for p ulong 10000
+cpufence
+qs = arn_r32 add so 4
+ms = arn_r32 add so 8
+eo = arn_r32 add so 28
+if and eq qs 262144 and eq ms 4096 eq eo 4096
+linked = true
+lpolls = p
+break
+end
+w = waitio get efds 0 1 1000000
+end
+if not linked
+ret fail 50 neg long 1
+end
+ostr m_lnk
+odec lpolls
+ostr m_nl
+oflush
+rc = wait_for_rpc 4097
+if ne rc 0
+ret rc
+end
+send_guest_info
+rc = wait_for_rpc 1
+if ne rc 0
+ret rc
+end
+for i ulong 1792
+put pay add 80 i 0
+end
+cmdq_send 65 1792 true true
+rc = wait_for_rpc 65
+if ne rc 0
+ret rc
+end
+ret 0
+end
+
+fn main to int
+for i ulong 4
+put fds i neg int 1
+end
+for i ulong 9
+put efds i neg int 1
+end
+for i ulong 8
+put mh i 0
+end
+ostr m_hdr
+oflush
+
+rc = step_vfio_open
+if ne rc 0
+cleanup
+ret rc
+end
+rc = step_dma_and_flush
+if ne rc 0
+cleanup
+ret rc
+end
+rc = step_parse_bundle
+if ne rc 0
+cleanup
+ret rc
+end
+rc = step_build_arena
+if ne rc 0
+cleanup
+ret rc
+end
+rc = step_sec2_boot
+if ne rc 0
+cleanup
+ret rc
+end
+rc = step_gsp_handshake
+cleanup
+if ne rc 0
+ret rc
+end
+
+ostr m_pass
+oflush
+ret 0
+end
