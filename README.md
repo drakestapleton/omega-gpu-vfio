@@ -4,7 +4,7 @@
 
 **Zero C. Zero `gcc`. Zero custom `.ko`. Zero `nvidia.ko`.** Every executable is a statically linked AArch64 ELF compiled exclusively by the pinned seeded Omega compiler (`omc`, SHA-256 `28fca13d44054e26f78c33d1753fd5c005d08e9144d95985c90bd75b60885072`).
 
-## Live Hardware Verdicts (DGX Spark, Linux `7.0.0-1019-nvidia`, 2026-11-28)
+## Live Hardware Verdicts (DGX Spark, Linux `7.0.0-1019-nvidia`, 2026-11-28 to 2026-12-07)
 
 | Milestone | Verdict | Measured Hardware Evidence |
 |---|---|---|
@@ -12,8 +12,10 @@
 | **Rung 1 (Stock Unpatched IORT Baseline, 2026-11-27)** | **`BLOCKED_HARDWARE` (Firmware ACPI IORT RMR)** | Without the early-initrd IORT override, Linux rejects `VFIO_GROUP_GET_DEVICE_FD("000f:01:00.0")` and `VFIO_DEVICE_BIND_IOMMUFD` with **`-22 (-EINVAL)`** due to `RMR_NODE idx=50` `remap_permitted=0`. |
 | **Rung 1A — Read-Only BAR0 Silicon Health (`SYSFS_RESOURCE0_NOT_VFIO`)** | **`PASS` (Non-VFIO MMIO Only)** | Pure-OM-2 `omega-bar0-ident` (`8,068 B`, static ELF) maps `/sys/bus/pci/devices/000f:01:00.0/resource0` read-only (`NO_GPU_OR_VFIO_MOD_LOADED`) and reads live `BOOT_0=0x1bb000a1`, `BOOT_42=0x1bba1000` (GB20B), `FWSEC_0x5e0=0x000000ff`, `GSP_MB0=0x00000000`, `GSP_CPUCTL=0x00000010`, `FAULT_ST=0x00000000`. |
 | **ACPI IORT RMR Audit** | **`CONFIRMED_ROOT_CAUSE`** | Pure-OM-2 `omega-iort-audit` (`8,572 B`, static ELF) decodes `/sys/firmware/acpi/tables/IORT` (`3,904 B`, rev 6, 68 nodes): stock `RMR_NODE idx=50` has `flags=0x00000010` (**`remap_permitted=0`**) across 3 carveout ranges (`2,482 MiB` total); overridden table reports `flags=0x00000011` (`remap_permitted=1`). |
-| **Rung 2 — Userspace VFIO GSP Bootstrap + M16 `0x16c0ffee`** | **`NOT_RUN` (Unblocked — Ready to Wire)** | Unblocked by Rung 1 live PASS; next step wires pure-`.om` GB20B SEC2/GSP boot + M16 `0x16c0ffee` over `vfio-pci`. |
-| **Rung 3 — Userspace VFIO 48-SM SM121 Tensor Core (`OMMA.SF.16864` / `HMMA.16816`)** | **`NOT_RUN`** | Pending Rung 2 completion. |
+| **Rung 2A: Standalone Userspace VFIO GB20B GSP-RM Boot (`vfio_gsp_boot.om`)** | **`NOT_RUN`** | Pure-OM-2 standalone boot program [src/vfio_gsp_boot.om](src/vfio_gsp_boot.om) (`omega-vfio-gsp`, added to `scripts/build.sh` in commit `fc62773`, `2026-12-07`); standalone live silicon run remains unexecuted pending its own receipt. |
+| **Rung 2B: Userspace VFIO GSP Bootstrap + M16 `0x16c0ffee` + 10 kHz Reflex** | **`MICROKERNEL_SASS_PASS`** (`XID_DELTA=0`) | Commit `57ce5de` (`src/vfio_compute_v6.om`, `2026-12-06`) verified live on GB10 (`PID=163673` and `PID=56372`, `NVIDIA_MODS=0`, `DMESG_FAULTS=0`, `XID_DELTA=0`): `8/8` `0xcec0` TSG channels promoted, `OMEGA_VFIO_RUNG2B_M16: PASS marker=0x16c0ffee neg_ctrl=0 fault_st=0`, and `REFLEX_10KHZ: MICROKERNEL_SASS_PASS ticks=256 p50_ns=3777..3805 misses_100us=0`. Receipt: [evidence/VFIO-V6-SELF-HEALING-20261206/RECEIPT.md](evidence/VFIO-V6-SELF-HEALING-20261206/RECEIPT.md). |
+| **Rung 3: Userspace VFIO 48-SM SM121 Tensor Core (`OMMA.SF.SP.168128`)** | **`FULL_WORKLOAD_GPU_PASS`** (`XID_DELTA=0`) | Commit `57ce5de` (`src/vfio_compute_v6.om`, `2026-12-06`) verified live on 48-SM GB10 (`workload_kind=gemm`, `gemm_shape=16x8x128`, `ctas=48`, `warps=384`, `XID_DELTA=0`, `NVIDIA_MODS=0`, `DMESG_FAULTS=0`): **`1,000.16 TFLOP/s`** (`PID=56372`, `36 --reflex`, `payload_bytes=38654705664`, `26.38 ms`, `oom_score_adj=-1000`, `256 MiB` uncached window) and `989.65 TFLOP/s` (`PID=163673`, `48 --reflex`, `payload_bytes=51539607552`, `26.66 ms`). Receipt: [evidence/VFIO-V6-SELF-HEALING-20261206/RECEIPT.md](evidence/VFIO-V6-SELF-HEALING-20261206/RECEIPT.md). |
+| **Rung 3 Fault-Injection Channel Failover (Live Silicon)** | **`NOT_RUN`** | 8-channel allocation verified live on silicon (`8/8` across `PID=163673` and `PID=56372`); fault-injection failover and pool-exhaustion state machine verified in offline selftest only. |
 
 > **Important distinction:** `omc` (`28fca13d...`) is **not** the blocker. `omc` already ships built-in AArch64 `vfioctl` (`15204..15218`), `vfiomapw`, `eventfd`, `vfioirq` (`15213/15214`), `mapnew`, `mapget`/`mapset`, and `pread`/`pwrite` — covering every syscall required for Rungs 1–3. The block is strictly between DGX Spark's ACPI IORT firmware table (`BIOS 5.36_0ACUM018`, `MEDTEK MTKSGI`) and stock Linux `7.0.0-1019-nvidia`'s `drivers/iommu/iommu.c` (`__iommu_group_set_domain_internal`).
 
@@ -50,6 +52,9 @@
 - [src/bar0_ident.om](src/bar0_ident.om) — Read-only sysfs `resource0` GB20B identity & health probe (`8,068 B` static ELF, non-VFIO).
 - [src/iort_audit.om](src/iort_audit.om) — Pure-OM-2 ACPI IORT RMR table parser (`8,572 B` static ELF).
 - [src/iort_patch.om](src/iort_patch.om) — Pure-OM-2 opt-in early-initrd ACPI IORT RMR override builder (`8,312 B` static ELF).
+- [src/vfio_gsp_boot.om](src/vfio_gsp_boot.om) - Standalone pure-OM-2 Rung 2A GB20B GSP-RM boot program (`omega-vfio-gsp`, commit `fc62773`, standalone live silicon run pending its own receipt).
+- [src/vfio_compute_v6.om](src/vfio_compute_v6.om) - Pure-OM-2 self-healing 8-channel VFIO holder with Rung 2B M16, 10 kHz reflex ring, and Rung 3 48-SM SM121 Tensor Core path (`1,000.16 TFLOP/s`, `XID_DELTA=0`).
+- [evidence/VFIO-V6-SELF-HEALING-20261206/RECEIPT.md](evidence/VFIO-V6-SELF-HEALING-20261206/RECEIPT.md) - Live GB10 silicon receipt for Rung 2B and Rung 3 (commit `57ce5de`).
 - [scripts/build.sh](scripts/build.sh) — Builds all three pure-Omega binaries using pinned `omc` (zero C / zero `gcc`).
 - [docs/evidence/RECEIPT.md](docs/evidence/RECEIPT.md) — Complete live hardware receipts, `dmesg` logs, binary digests, and root-cause verification.
 - [docs/evidence/SHA256SUMS.txt](docs/evidence/SHA256SUMS.txt) — Verifiable SHA-256 manifest (`shasum -a 256 -c docs/evidence/SHA256SUMS.txt` from repo root).
