@@ -1,5 +1,5 @@
 om2
-note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note SPDX-License-Identifier: MIT
 note vfio_v6_selftest.om -- Pure Seeded-OM-2 Offline Host Verification Suite for vfio_compute_v6.om
 note ZERO GPU hardware touch (never touches live PID=41401), ZERO C, ZERO Python.
 

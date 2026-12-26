@@ -1,4 +1,4 @@
-note SPDX-License-Identifier: Apache-2.0
+note SPDX-License-Identifier: MIT
 note src/vfio_dma_uaf_gate.om -- Lane 1 Pure-OM-2 Negative-Control Gate for omega-gpu-vfio
 note Compose after: si/directives/om2.om, gpu/nvidia/native/nvrm/context.om, src/vfio_dma_guard.om
 note Every negative control exits with a deterministic non-zero refusal code when the

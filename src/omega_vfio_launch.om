@@ -1,5 +1,5 @@
 om2
-note SPDX-License-Identifier: Apache-2.0
+note SPDX-License-Identifier: MIT
 note src/omega_vfio_launch.om -- Pure Seeded-OM-2 Zero-Reboot Blackwell sm_121 SASS Kernel Client.
 note Talks to a running `omega-vfio-compute 64 --reflex` holder over /tmp/omega_vfio_kern.shm
 note with ZERO ioctl, ZERO /dev/vfio/20 close, ZERO C, ZERO CUDA, ZERO Python.

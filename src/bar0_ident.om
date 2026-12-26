@@ -1,5 +1,5 @@
 om2
-note SPDX-License-Identifier: Apache-2.0
+note SPDX-License-Identifier: MIT
 note bar0_ident.om -- 100% Pure Seeded Omega (OM-2) Read-Only GB20B BAR0 Identity Probe
 note Maps /sys/bus/pci/devices/000f:01:00.0/resource0 read-only via mapnew (ZERO C, ZERO .ko,
 note ZERO nvidia.ko). Explicitly NOT VFIO and NOT SMMUv3 DMA: proves GB20B silicon is live,

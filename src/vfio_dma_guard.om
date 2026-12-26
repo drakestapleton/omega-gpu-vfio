@@ -1,4 +1,4 @@
-note SPDX-License-Identifier: Apache-2.0
+note SPDX-License-Identifier: MIT
 note src/vfio_dma_guard.om -- Pure Seeded Omega (OM-2) DMA/VFIO Lifecycle & UAF Guard
 note Composed after si/directives/om2.om (no standalone om2 header).
 note Enforces RCCA-SPARK-DMA-UAF-20261126 invariants:

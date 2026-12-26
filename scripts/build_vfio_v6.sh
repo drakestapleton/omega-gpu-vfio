@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+# SPDX-License-Identifier: MIT
 # Build and offline-verify pure seeded-OM-2 vfio_compute_v6, vfio_v6_selftest, and gb10_vfio_guard.
 # ZERO C, ZERO gcc, ZERO Python, ZERO live GPU touch.
 set -eu

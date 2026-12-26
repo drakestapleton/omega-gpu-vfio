@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: MIT
 # Safe L1340-hardened VFIO bind helper for NVIDIA GB10/GB20B (000f:01:00.0).
 # Enforces:
 #   1) /sys/firmware/efi/efivars read-only (never touches UEFI/NVRAM/SPI)

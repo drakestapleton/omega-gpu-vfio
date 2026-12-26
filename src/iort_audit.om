@@ -1,5 +1,5 @@
 om2
-note SPDX-License-Identifier: Apache-2.0
+note SPDX-License-Identifier: MIT
 note iort_audit.om -- 100% Pure Seeded Omega (OM-2) ACPI IORT RMR Table Auditor
 note Reads /sys/firmware/acpi/tables/IORT directly (ZERO C, ZERO Python) and decodes every
 note ACPI_IORT_NODE_RMR (type=6) node, flags bit 0 (ACPI_IORT_RMR_REMAP_PERMITTED), and

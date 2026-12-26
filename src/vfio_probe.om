@@ -1,5 +1,5 @@
 om2
-note SPDX-License-Identifier: Apache-2.0
+note SPDX-License-Identifier: MIT
 note vfio_probe.om -- Rung 1: 100% Pure Seeded Omega (OM-2) Userspace VFIO + ARM SMMUv3 Probe
 note ZERO C, ZERO gcc, ZERO custom .ko, ZERO nvidia.ko. Compiled exclusively by seeded omc.
 

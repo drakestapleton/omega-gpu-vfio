@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: MIT
 # Serialized physical DGX Spark GB10 gate for Lane 1 (negative controls + SIGKILL recovery)
 # and Lane 2 (100-cycle omega-helix/omega-resir ABI & SM121 dispatch contract).
 # Enforces spark-window exclusive lease, power < 80 W, XID_DELTA=0, and RCCA quarantine.

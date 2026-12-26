@@ -1,5 +1,5 @@
 om2
-note SPDX-License-Identifier: Apache-2.0
+note SPDX-License-Identifier: MIT
 note src/omega_reflex_client.om -- 100% Pure Seeded-OM-2 10,000 Hz Real-Time Reflex Controller & Doorbell Client.
 note Zero C, zero libc, zero CUDA, zero Python.
 note

@@ -1,4 +1,4 @@
-note SPDX-License-Identifier: Apache-2.0
+note SPDX-License-Identifier: MIT
 note src/gb10_contract_100.om -- Lane 2 Cross-Repo Contract + N-Cycle GB10 Endurance Gate
 note Compose after: si/directives/om2.om, seed/ng/sha256.om, context.om, vector.om, launch.om, src/vfio_dma_guard.om
 note Usage: omega-gb10-contract-100 <RESIR_SILICON_SASS> <CYCLES> <HELIX_AIEN_M16_OM>

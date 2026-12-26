@@ -1,5 +1,5 @@
 om2
-note SPDX-License-Identifier: Apache-2.0
+note SPDX-License-Identifier: MIT
 note iort_patch.om -- 100% Pure Seeded Omega (OM-2) ACPI IORT RMR Override Builder
 note Reads /sys/firmware/acpi/tables/IORT, verifies signature/length/checksum, sets
 note ACPI_IORT_RMR_REMAP_PERMITTED (bit 0) on strict RMR (type=6) nodes, increments

@@ -1,5 +1,5 @@
 om2
-note SPDX-License-Identifier: Apache-2.0
+note SPDX-License-Identifier: MIT
 note vfio_gsp_boot.om -- Rung 2A: 100% Pure Seeded Omega (OM-2) Userspace VFIO GB20B GSP-RM Boot
 note ZERO C, ZERO gcc, ZERO custom .ko, ZERO nvidia.ko. Compiled exclusively by pinned omc.
 note Implements all 580.173.02 SM121/GB20B pre-boot invariants:

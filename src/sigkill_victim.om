@@ -1,4 +1,4 @@
-note SPDX-License-Identifier: Apache-2.0
+note SPDX-License-Identifier: MIT
 note src/sigkill_victim.om -- Bounded SM121 Mid-Dispatch Victim for SIGKILL Recovery Gate
 note Compose after: si/directives/om2.om, context.om, vector.om, launch.om, bw_enc_sm121.om
 note Emits a finite, bounded (15M iter, ~200-500 ms) SM121 compute kernel via bw_enc_sm121.om,

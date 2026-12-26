@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: MIT
 # Build all pure seeded-Omega (.om) Lane 1 & Lane 2 gate binaries on Spark AArch64 (ZERO C, ZERO gcc).
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)

@@ -1,5 +1,5 @@
 om2
-note SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+note SPDX-License-Identifier: MIT
 note gb10_vfio_guard.om -- Pure Seeded-OM-2 Live GB10 VFIO Anti-Wedge Guard & IPC Serializer.
 note ZERO C, ZERO gcc, ZERO Python. Compiled exclusively by pinned omc.
 note Enforces:
